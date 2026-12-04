@@ -580,61 +580,97 @@ function getRefillCountdown(nextRefillDate) {
   return { cls: 'upcoming', label: currentLang === 'ar' ? `باقي ${diff} يوم` : `In ${diff} Days` };
 }
 
-// ==================== 6. Insurance Policy CHI Check & Compare ====================
+// ==================== 6. Insurance Policy CHI Check & Compare (In-Page Vercel API) ====================
 async function verifyInsurancePolicyAPI() {
   const nationalId = document.getElementById('nationalId').value.trim();
   const policyNumber = document.getElementById('policyNumber').value.trim();
-  const apiUrl = window.MIRS_CONFIG?.INSURANCE_API_URL;
+  const endpoint = window.MIRS_CONFIG?.INSURANCE_API_URL || '/api/check-chi';
 
   if (!nationalId && !policyNumber) return showToast('Enter National ID or Policy # first');
 
-  if (!apiUrl) {
-    // Copy ID and open official CHI e-service page + open Compare/Update modal
-    if (nationalId && navigator.clipboard) {
-      navigator.clipboard.writeText(nationalId).catch(() => {});
-    }
-    window.open('https://www.chi.gov.sa/servicesdirectory/pages/eservices-checkinsurance.aspx?servicename=checkinsurance', '_blank');
-    openChiCompareModal({
-      policyNumber: document.getElementById('policyNumber').value,
-      insuranceCompany: document.getElementById('insuranceCompany').value,
-      policyStartDate: document.getElementById('policyStartDate').value,
-      policyEndDate: document.getElementById('policyEndDate').value
-    }, true);
-    showToast('📋 ID copied — CHI Portal opened! Paste result to compare/update.');
-    return;
-  }
-
   try {
-    showToast('Checking CHI policy...');
+    showToast('⏳ Checking CHI policy...');
     const headers = { 'Content-Type': 'application/json' };
-    if (window.MIRS_CONFIG.INSURANCE_API_KEY) {
+    if (window.MIRS_CONFIG?.INSURANCE_API_KEY) {
       headers['Authorization'] = `Bearer ${window.MIRS_CONFIG.INSURANCE_API_KEY}`;
     }
-    const res = await fetch(apiUrl, {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({ nationalId, policyNumber })
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+
+    if (data.requiresPortalOrApi) {
+      openChiCompareModal({
+        policyNumber: document.getElementById('policyNumber').value,
+        insuranceCompany: document.getElementById('insuranceCompany').value,
+        policyStartDate: document.getElementById('policyStartDate').value,
+        policyEndDate: document.getElementById('policyEndDate').value
+      }, true, data.blockedBy);
+      return;
+    }
+
     openChiCompareModal(data, false);
   } catch (err) {
-    showToast('❌ Failed to reach Policy API');
+    openChiCompareModal({
+      policyNumber: document.getElementById('policyNumber').value,
+      insuranceCompany: document.getElementById('insuranceCompany').value,
+      policyStartDate: document.getElementById('policyStartDate').value,
+      policyEndDate: document.getElementById('policyEndDate').value
+    }, true, 'Connect CHI_UPSTREAM_API_URL in Vercel Env Vars');
   }
 }
 
-function openChiCompareModal(chiData, isManualFromPortal = false) {
-  const curPol = document.getElementById('policyNumber').value.trim();
-  const curComp = document.getElementById('insuranceCompany').value.trim();
-  const curStart = document.getElementById('policyStartDate').value;
-  const curEnd = document.getElementById('policyEndDate').value;
+let chiTargetPatientId = null;
+
+async function checkPatientPolicyFromCard(patientId) {
+  const p = patients.find(x => x.id === patientId);
+  if (!p) return;
+  chiTargetPatientId = patientId;
+  const endpoint = window.MIRS_CONFIG?.INSURANCE_API_URL || '/api/check-chi';
+  try {
+    showToast('⏳ Checking CHI policy...');
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nationalId: p.nationalId, policyNumber: p.policyNumber })
+    });
+    const data = await res.json();
+    if (data.requiresPortalOrApi) {
+      openChiCompareModal({
+        policyNumber: p.policyNumber,
+        insuranceCompany: p.insuranceCompany,
+        policyStartDate: p.policyStartDate,
+        policyEndDate: p.policyEndDate
+      }, true, data.blockedBy, p);
+      return;
+    }
+    openChiCompareModal(data, false, '', p);
+  } catch {
+    openChiCompareModal({
+      policyNumber: p.policyNumber,
+      insuranceCompany: p.insuranceCompany,
+      policyStartDate: p.policyStartDate,
+      policyEndDate: p.policyEndDate
+    }, true, 'Enter updated CHI policy details to compare:', p);
+  }
+}
+
+function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', targetPatient = null) {
+  if (!targetPatient) chiTargetPatientId = null;
+  const curPol = targetPatient ? (targetPatient.policyNumber || '') : document.getElementById('policyNumber').value.trim();
+  const curComp = targetPatient ? (targetPatient.insuranceCompany || '') : document.getElementById('insuranceCompany').value.trim();
+  const curStart = targetPatient ? (targetPatient.policyStartDate || '') : document.getElementById('policyStartDate').value;
+  const curEnd = targetPatient ? (targetPatient.policyEndDate || '') : document.getElementById('policyEndDate').value;
 
   document.getElementById('chiNewPolicy').value = chiData.policyNumber || curPol || '';
   document.getElementById('chiNewCompany').value = chiData.insuranceCompany || curComp || '';
   document.getElementById('chiNewStart').value = chiData.policyStartDate || curStart || '';
   document.getElementById('chiNewEnd').value = chiData.policyEndDate || curEnd || '';
 
-  const isDiff = !isManualFromPortal && (
+  const isDiff = !isManualOrBlocked && (
     (chiData.policyNumber && chiData.policyNumber !== curPol) ||
     (chiData.insuranceCompany && chiData.insuranceCompany !== curComp) ||
     (chiData.policyEndDate && chiData.policyEndDate !== curEnd)
@@ -642,8 +678,8 @@ function openChiCompareModal(chiData, isManualFromPortal = false) {
 
   document.getElementById('chiCompareBody').innerHTML = `
     <div class="badge ${isDiff ? 'badge-orange' : 'badge-navy'}" style="margin-bottom:8px;">
-      ${isManualFromPortal
-        ? 'أدخل بيانات البوليصة من موقع مجلس الضمان الصحي (CHI) للمقارنة والتحديث:'
+      ${isManualOrBlocked
+        ? `ℹ️ ${escapeHtml(reason || 'CHI requires CAPTCHA/API key — enter or update below:')}`
         : (isDiff ? '⚠️ توجد بيانات بوليصة مختلفة عن المسجل حالياً!' : '✅ مراجعة بيانات البوليصة')}
     </div>
     <div style="font-size:0.8rem; color:var(--text-muted); background:var(--bg-page); padding:8px; border-radius:8px;">
@@ -652,14 +688,32 @@ function openChiCompareModal(chiData, isManualFromPortal = false) {
   document.getElementById('chiCompareModal').classList.add('open');
 }
 
-function applyChiPolicyUpdate() {
-  document.getElementById('policyNumber').value = document.getElementById('chiNewPolicy').value.trim();
-  document.getElementById('insuranceCompany').value = document.getElementById('chiNewCompany').value.trim();
-  document.getElementById('policyStartDate').value = document.getElementById('chiNewStart').value;
-  document.getElementById('policyEndDate').value = document.getElementById('chiNewEnd').value;
-  updatePolicyStatusPreview();
+async function applyChiPolicyUpdate() {
+  const newPol = document.getElementById('chiNewPolicy').value.trim();
+  const newComp = document.getElementById('chiNewCompany').value.trim();
+  const newStart = document.getElementById('chiNewStart').value;
+  const newEnd = document.getElementById('chiNewEnd').value;
+
+  if (chiTargetPatientId) {
+    const p = patients.find(x => x.id === chiTargetPatientId);
+    if (p) {
+      p.policyNumber = newPol;
+      p.insuranceCompany = newComp;
+      p.policyStartDate = newStart;
+      p.policyEndDate = newEnd;
+      await persistPatient(p);
+      refreshAllViews();
+    }
+    chiTargetPatientId = null;
+  } else {
+    document.getElementById('policyNumber').value = newPol;
+    document.getElementById('insuranceCompany').value = newComp;
+    document.getElementById('policyStartDate').value = newStart;
+    document.getElementById('policyEndDate').value = newEnd;
+    updatePolicyStatusPreview();
+  }
   closeModal('chiCompareModal');
-  showToast('✅ Policy data updated from CHI');
+  showToast('✅ Policy data updated');
 }
 
 function getPolicyStatus(startDate, endDate) {
@@ -905,11 +959,17 @@ function renderPatients() {
   container.innerHTML = filtered.map(p => {
     const pol = getPolicyStatus(p.policyStartDate, p.policyEndDate);
     const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
+    const refillCd = getRefillCountdown(p.nextRefillDate);
+    let cardStatusCls = 'card-future';
+    if (refillCd.cls === 'due') cardStatusCls = 'card-due-today';
+    else if (refillCd.cls === 'overdue') cardStatusCls = 'card-overdue';
+    else if (p.nextRefillDate && p.nextRefillDate <= weekStr) cardStatusCls = 'card-upcoming-soon';
+
     return `
-      <div class="patient-card ${p.isBlocked ? 'is-blocked' : ''}">
+      <div class="patient-card ${cardStatusCls} ${p.isBlocked ? 'is-blocked' : ''}">
         <div class="patient-card-top">
           <div>
-            <div style="font-weight:900; font-size:1.02rem; color:var(--navy-900);" class="bidi-text">
+            <div style="font-weight:900; font-size:1.05rem; color:var(--navy-900);" class="bidi-text">
               ${escapeHtml(p.patientName || 'Insurance Patient')}
             </div>
             <div style="font-size:0.8rem; color:var(--text-muted);">
@@ -923,13 +983,15 @@ function renderPatients() {
           </div>
         </div>
 
+        <!-- Distinct Approval vs Policy Badges -->
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          ${p.approvalNumber ? `<span class="apr-pill">📋 Approval: <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span></span>` : ''}
+          <span class="pol-pill">🛡️ Policy: <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></span>
+        </div>
+
         <div class="policy-banner ${pol.state}" style="align-items:center;">
           <div style="flex:1; min-width:0;">
             <div>
-              ${p.approvalNumber ? `<strong>Apr:</strong> <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span> | ` : ''}
-              ${p.policyNumber ? `<strong>Pol:</strong> <span class="ltr-code">${escapeHtml(p.policyNumber)}</span>` : ''}
-            </div>
-            <div style="margin-top:4px;">
               <span class="badge ${pol.badgeClass}">${escapeHtml(p.insuranceCompany || 'Insurance')}: ${pol.label}</span>
             </div>
             ${(p.policyStartDate || p.policyEndDate) ? `
@@ -948,8 +1010,8 @@ function renderPatients() {
             <div>📅 Disp: <strong class="ltr-code">${p.dispensingDate || '—'}</strong></div>
             <div style="margin-top:2px;">🔄 <strong style="color:var(--navy-900);">Refill:</strong> <strong class="ltr-code" style="color:var(--orange-600); font-size:0.92rem;">${p.nextRefillDate || '—'}</strong> <small>(${p.refillPeriod}d)</small></div>
           </div>
-          <span class="refill-days-pill ${getRefillCountdown(p.nextRefillDate).cls}">
-            ${getRefillCountdown(p.nextRefillDate).label}
+          <span class="refill-days-pill ${refillCd.cls}">
+            ${refillCd.label}
           </span>
         </div>
 
@@ -958,9 +1020,22 @@ function renderPatients() {
             💊 <strong>${p.drugsList.length}</strong> items ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}
           </div>` : ''}
 
+        ${(p.approvalsList?.length) ? `
+          <div style="font-size:0.76rem; color:var(--text-muted); display:flex; flex-direction:column; gap:2px;">
+            ${p.approvalsList.map(a => `<div>📌 <span class="ltr-code">${escapeHtml(a.approvalNumber)}</span> ${a.note ? `— <span class="bidi-text">${escapeHtml(a.note)}</span>` : ''}</div>`).join('')}
+          </div>` : ''}
+
+        ${p.generalNote ? `
+          <div class="bidi-text" style="font-size:0.8rem; background:#fffbeb; border:1px solid #fde68a; border-inline-start:3px solid #f59e0b; padding:7px 10px; border-radius:8px; color:#78350f; white-space:pre-wrap;">
+            📝 ${escapeHtml(p.generalNote)}
+          </div>` : ''}
+
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; padding-top:6px; border-top:1px solid var(--border);">
           <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}')">
             <i class="fa-solid fa-people-line"></i> Queue
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="checkPatientPolicyFromCard('${p.id}')" title="Check Policy">
+            <i class="fa-solid fa-shield-halved"></i> Check Policy
           </button>
           <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
             <i class="fa-solid fa-qrcode"></i> QR
@@ -1173,7 +1248,6 @@ async function logQueueHistory(p, actionType) {
     created_at: new Date().toISOString()
   };
   queueHistory.unshift(entry);
-  localStorage.setItem(`mirs_history_${currentUser.pharmacy_code}`, JSON.stringify(queueHistory.slice(0, 300)));
   if (supabaseClient) await supabaseClient.from('mirs_queue_history').insert(entry);
 }
 
@@ -1222,7 +1296,6 @@ async function handleSaveScannedSessionToMirs(session) {
       createdAt: new Date().toISOString()
     };
     qrSessions.unshift(qrRec);
-    localStorage.setItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`, JSON.stringify(qrSessions.slice(0, 1000)));
     if (supabaseClient) {
       await supabaseClient.from('mirs_qr_sessions').insert({
         id: qrRec.id,
@@ -1612,9 +1685,14 @@ function renderQrDataHub() {
               ${(it.qrs || []).map(qr => `
                 <div class="qr-line-row" style="background:#fff;">
                   <div class="qr-line-raw">${escapeHtml(qr.raw)}</div>
-                  <button class="btn btn-sm btn-primary" onclick="copyTextToClipboard('${escapeAttr(qr.raw)}')">
-                    <i class="fa-solid fa-copy"></i> Copy
-                  </button>
+                  <div style="display:flex; gap:4px;">
+                    <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(qr.raw)}', '${escapeAttr(it.name)}', '${escapeAttr(it.activeIngredient || '')}')">
+                      <i class="fa-solid fa-qrcode"></i> QR
+                    </button>
+                    <button class="btn btn-sm btn-primary" onclick="copyTextToClipboard('${escapeAttr(qr.raw)}')">
+                      <i class="fa-solid fa-copy"></i> Copy
+                    </button>
+                  </div>
                 </div>`).join('')}
             </div>
           </div>`).join('')}
@@ -1626,7 +1704,6 @@ async function deleteQrSession(id) {
   const ok = await showCssArtConfirm('Delete QR Session', 'تأكيد حذف جلسة الـ QR هذه؟\nConfirm delete this QR session?');
   if (!ok) return;
   qrSessions = qrSessions.filter(s => s.id !== id);
-  if (currentUser) localStorage.setItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`, JSON.stringify(qrSessions));
   if (supabaseClient) await supabaseClient.from('mirs_qr_sessions').delete().eq('id', id);
   renderQrDataHub();
   showToast('🗑️ تم حذف جلسة الـ QR');
@@ -1731,4 +1808,26 @@ function renderHistoryTab() {
             </div>`).join('')}
         </div>` : ''}
     </div>`).join('');
+}
+
+
+// ==================== 15. Scannable Product QR Code Generator Modal ====================
+function showProductQrModal(rawData, title = 'Product QR', subtitle = '') {
+  const data = String(rawData || '').trim();
+  if (!data) return showToast('No QR data available');
+
+  document.getElementById('qrDisplayTitle').textContent = title || 'Product QR';
+  document.getElementById('qrDisplaySubtitle').textContent = subtitle || '';
+  document.getElementById('qrDisplayRawText').textContent = data;
+
+  const stage = document.getElementById('qrRenderStage');
+  if (typeof qrcode !== 'undefined') {
+    const qr = qrcode(0, 'M');
+    qr.addData(data);
+    qr.make();
+    stage.innerHTML = qr.createSvgTag({ cellSize: 6, margin: 2 });
+  } else {
+    stage.innerHTML = '<p style="color:var(--red-600);">QR library not loaded</p>';
+  }
+  document.getElementById('qrCodeDisplayModal').classList.add('open');
 }

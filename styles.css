@@ -1393,3 +1393,68 @@ body {
 .refill-days-pill.due { background: #dcfce7; color: #166534; border: 1.5px solid #22c55e; }
 .refill-days-pill.overdue { background: #fee2e2; color: #991b1b; border: 1.5px solid #ef4444; }
 .refill-days-pill.upcoming { background: #ffedd5; color: #9a3412; border: 1.5px solid #f97316; }
+
+
+/* ==================== Refill Status Card Color Coding ==================== */
+.patient-card.card-due-today {
+  background: linear-gradient(160deg, #ffffff 0%, #ecfdf5 100%);
+  border-color: #34d399;
+  border-inline-start: 6px solid #059669;
+}
+.patient-card.card-overdue {
+  background: linear-gradient(160deg, #ffffff 0%, #fef2f2 100%);
+  border-color: #f87171;
+  border-inline-start: 6px solid #dc2626;
+}
+.patient-card.card-upcoming-soon {
+  background: linear-gradient(160deg, #ffffff 0%, #fffbeb 100%);
+  border-color: #fbbf24;
+  border-inline-start: 6px solid #d97706;
+}
+.patient-card.card-future {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  border-inline-start: 6px solid #0f294a;
+}
+
+.apr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1.5px solid #fdba74;
+}
+
+.pol-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: #eff6ff;
+  color: #0f294a;
+  border: 1.5px solid #93c5fd;
+}
+
+.qr-render-stage {
+  background: #ffffff;
+  border: 3px solid var(--navy-900);
+  border-radius: 16px;
+  padding: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 12px auto;
+  box-shadow: var(--shadow-md);
+}
+.qr-render-stage svg, .qr-render-stage img {
+  width: 220px !important;
+  height: 220px !important;
+}

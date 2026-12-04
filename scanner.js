@@ -640,6 +640,9 @@ function renderScannedGroups(highlightKey = null) {
           <div style="display:flex; gap:6px; align-items:center;">
             <span class="badge badge-orange">${grp.qrs.length} QR</span>
             ${grp.unregistered ? `<button class="btn btn-sm btn-orange" onclick="openLinkGtinModal('${escapeAttr(grp.gtin)}')">🔗 ربط</button>` : ''}
+            <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(grp.qrs[0]?.raw || grp.gtin || grp.code)}', '${escapeAttr(grp.name)}', '${escapeAttr(grp.activeIngredient)}')" title="عرض QR قابل للمسح">
+              <i class="fa-solid fa-qrcode"></i>
+            </button>
             <button class="btn btn-sm btn-outline" onclick="copyGroupQrs('${escapeAttr(grp.key)}')" title="نسخ كل QRs هذا الصنف">
               <i class="fa-solid fa-copy"></i>
             </button>
@@ -660,6 +663,9 @@ function renderScannedGroups(highlightKey = null) {
                   </div>` : ''}
               </div>
               <div style="display:flex; gap:4px; flex-shrink:0;">
+                <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(q.raw)}', '${escapeAttr(grp.name)}', '${escapeAttr(grp.activeIngredient)}')" title="عرض QR">
+                  <i class="fa-solid fa-qrcode"></i> QR
+                </button>
                 <button class="btn btn-sm btn-primary" onclick="copyTextToClipboard('${escapeAttr(q.raw)}')">
                   <i class="fa-solid fa-copy"></i> نسخ
                 </button>

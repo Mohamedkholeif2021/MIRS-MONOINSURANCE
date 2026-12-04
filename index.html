@@ -874,6 +874,25 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: Scannable QR Code Generator ==================== -->
+  <div id="qrCodeDisplayModal" class="mirs-modal-backdrop" style="z-index: 200040;">
+    <div class="mirs-modal" style="max-width:420px; text-align:center;">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-qrcode" style="color:var(--orange-500);"></i> <span id="qrDisplayTitle">Scannable Product QR</span></div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('qrCodeDisplayModal')">✕</button>
+      </div>
+      <div id="qrDisplaySubtitle" style="font-size:0.84rem; color:var(--orange-600); font-weight:700; margin-bottom:6px;"></div>
+      <div class="qr-render-stage" id="qrRenderStage"></div>
+      <div id="qrDisplayRawText" class="ltr-code" style="font-size:0.75rem; word-break:break-all; background:var(--bg-page); padding:8px; border-radius:8px; border:1px solid var(--border); margin-bottom:12px;"></div>
+      <div style="display:flex; gap:8px; justify-content:center;">
+        <button type="button" class="btn btn-primary" onclick="copyTextToClipboard(document.getElementById('qrDisplayRawText').textContent)">
+          <i class="fa-solid fa-copy"></i> Copy Data
+        </button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('qrCodeDisplayModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: CSS Art Confirm / Delete ==================== -->
   <div id="cssArtConfirmModal" class="mirs-modal-backdrop" style="z-index: 200050;">
     <div class="mirs-modal" style="max-width:410px; text-align:center; border-top-color:var(--red-600);">
