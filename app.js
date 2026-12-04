@@ -966,15 +966,18 @@ function renderPatients() {
     else if (p.nextRefillDate && p.nextRefillDate <= weekStr) cardStatusCls = 'card-upcoming-soon';
 
     return `
-      <div class="patient-card ${cardStatusCls} ${p.isBlocked ? 'is-blocked' : ''}">
+      <div class="patient-card ${cardStatusCls} ${p.imported ? 'card-imported' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
+        ${p.imported ? `<div class="imported-watermark">IMPORTED</div>` : ''}
         <div class="patient-card-top">
           <div>
             <div style="font-weight:900; font-size:1.05rem; color:var(--navy-900);" class="bidi-text">
               ${escapeHtml(p.patientName || 'Insurance Patient')}
             </div>
-            <div style="font-size:0.8rem; color:var(--text-muted);">
-              ID: <span class="ltr-code">${escapeHtml(p.nationalId)}</span>
-              ${p.phoneNumber ? ` | 📱 <span class="ltr-code">${escapeHtml(p.phoneNumber)}</span>` : ''}
+            <div style="font-size:0.8rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px;">
+              <span class="badge badge-navy copy-chip-btn" onclick="copyTextToClipboard('${escapeAttr(p.nationalId)}')" title="Copy ID">
+                🪪 <span class="ltr-code">${escapeHtml(p.nationalId)}</span> 📋
+              </span>
+              ${p.phoneNumber ? `<span class="ltr-code">📱 ${escapeHtml(p.phoneNumber)}</span>` : ''}
             </div>
           </div>
           <div style="display:flex; gap:4px; flex-wrap:wrap;">
@@ -983,10 +986,12 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Distinct Approval vs Policy Badges -->
+        <!-- Distinct Approval vs Policy Badges (1-Click Copy) -->
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          ${p.approvalNumber ? `<span class="apr-pill">📋 Approval: <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span></span>` : ''}
-          <span class="pol-pill">🛡️ Policy: <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></span>
+          ${p.approvalNumber ? `<span class="apr-pill copy-chip-btn" onclick="copyTextToClipboard('${escapeAttr(p.approvalNumber)}')" title="Copy Approval #">📋 Apr: <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span> 📋</span>` : ''}
+          <span class="pol-pill copy-chip-btn" onclick="${p.policyNumber ? `copyTextToClipboard('${escapeAttr(p.policyNumber)}')` : `toggleCardInlineEdit('${p.id}')`}" title="Copy Policy #">
+            🛡️ Pol: <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span> ${p.policyNumber ? '📋' : '✏️'}
+          </span>
         </div>
 
         <div class="policy-banner ${pol.state}" style="align-items:center;">
@@ -1005,14 +1010,30 @@ function renderPatients() {
           </div>
         </div>
 
+        <!-- Refill Countdown + Direct 1M/2M/3M & Date Edit on Card -->
         <div class="refill-countdown-box">
-          <div style="font-size:0.8rem;">
+          <div style="font-size:0.78rem; flex:1; min-width:170px;">
             <div>📅 Disp: <strong class="ltr-code">${p.dispensingDate || '—'}</strong></div>
-            <div style="margin-top:2px;">🔄 <strong style="color:var(--navy-900);">Refill:</strong> <strong class="ltr-code" style="color:var(--orange-600); font-size:0.92rem;">${p.nextRefillDate || '—'}</strong> <small>(${p.refillPeriod}d)</small></div>
+            <div style="display:flex; align-items:center; gap:5px; margin-top:4px; flex-wrap:wrap;">
+              <span>🔄 <strong>Refill:</strong></span>
+              <input type="date" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.nextRefillDate || ''}" onchange="updateCardRefillDate('${p.id}', this.value)" />
+            </div>
           </div>
-          <span class="refill-days-pill ${refillCd.cls}">
-            ${refillCd.label}
-          </span>
+          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:5px;">
+            <span class="refill-days-pill ${refillCd.cls}">${refillCd.label}</span>
+            <div class="card-duration-pills">
+              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 28 ? 'active' : ''}" onclick="setCardRefillDuration('${p.id}', 28)">1M</button>
+              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 56 ? 'active' : ''}" onclick="setCardRefillDuration('${p.id}', 56)">2M</button>
+              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 84 ? 'active' : ''}" onclick="setCardRefillDuration('${p.id}', 84)">3M</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Inline Quick Note Editor -->
+        <div style="display:flex; gap:5px; align-items:center;">
+          <input type="text" class="form-input bidi-text" style="padding:5px 9px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
+                 placeholder="📝 Quick note..." value="${escapeAttr(p.generalNote || '')}"
+                 onchange="updateCardNote('${p.id}', this.value)" />
         </div>
 
         ${(p.drugsList?.length) ? `
@@ -1020,15 +1041,24 @@ function renderPatients() {
             💊 <strong>${p.drugsList.length}</strong> items ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}
           </div>` : ''}
 
-        ${(p.approvalsList?.length) ? `
-          <div style="font-size:0.76rem; color:var(--text-muted); display:flex; flex-direction:column; gap:2px;">
-            ${p.approvalsList.map(a => `<div>📌 <span class="ltr-code">${escapeHtml(a.approvalNumber)}</span> ${a.note ? `— <span class="bidi-text">${escapeHtml(a.note)}</span>` : ''}</div>`).join('')}
-          </div>` : ''}
-
-        ${p.generalNote ? `
-          <div class="bidi-text" style="font-size:0.8rem; background:#fffbeb; border:1px solid #fde68a; border-inline-start:3px solid #f59e0b; padding:7px 10px; border-radius:8px; color:#78350f; white-space:pre-wrap;">
-            📝 ${escapeHtml(p.generalNote)}
-          </div>` : ''}
+        <!-- Expandable Full Inline Edit Drawer (No Modal Needed!) -->
+        <div class="inline-edit-drawer" id="inlineEdit-${p.id}">
+          <div style="font-size:0.76rem; font-weight:800; color:var(--navy-900);">⚡ Quick Edit All Fields</div>
+          <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap:6px;">
+            <input type="text" id="ie-name-${p.id}" class="form-input bidi-text" style="padding:5px 8px; font-size:0.78rem;" placeholder="Patient Name" value="${escapeAttr(p.patientName || '')}" />
+            <input type="text" id="ie-phone-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="Mobile" value="${escapeAttr(p.phoneNumber || '')}" />
+            <input type="text" id="ie-id-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="National ID" value="${escapeAttr(p.nationalId || '')}" />
+            <input type="text" id="ie-apr-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="Approval #" value="${escapeAttr(p.approvalNumber || '')}" />
+            <input type="text" id="ie-pol-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="Policy #" value="${escapeAttr(p.policyNumber || '')}" />
+            <input type="text" id="ie-comp-${p.id}" class="form-input bidi-text" list="insuranceCompaniesList" style="padding:5px 8px; font-size:0.78rem;" placeholder="Insurance Co." value="${escapeAttr(p.insuranceCompany || '')}" />
+            <input type="date" id="ie-pstart-${p.id}" class="form-input" style="padding:5px 8px; font-size:0.78rem;" title="Policy Start" value="${p.policyStartDate || ''}" />
+            <input type="date" id="ie-pend-${p.id}" class="form-input" style="padding:5px 8px; font-size:0.78rem;" title="Policy End" value="${p.policyEndDate || ''}" />
+          </div>
+          <div style="display:flex; justify-content:flex-end; gap:6px;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="toggleCardInlineEdit('${p.id}')">Cancel</button>
+            <button type="button" class="btn btn-sm btn-emerald" onclick="saveCardInlineEdit('${p.id}')">💾 Save</button>
+          </div>
+        </div>
 
         <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; padding-top:6px; border-top:1px solid var(--border);">
           <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}')">
@@ -1040,7 +1070,8 @@ function renderPatients() {
           <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
             <i class="fa-solid fa-qrcode"></i> QR
           </button>
-          <button class="btn btn-sm btn-outline" onclick="editPatient('${p.id}')">Edit</button>
+          <button class="btn btn-sm btn-outline" onclick="toggleCardInlineEdit('${p.id}')">✏️ Edit</button>
+          ${p.imported ? `<button class="btn btn-sm btn-emerald" onclick="markImportedReviewed('${p.id}')" title="تأكيد المراجعة وإلغاء علامة مستورد">✅ Update</button>` : ''}
           <button class="btn btn-sm btn-emerald" onclick="shareWhatsApp('${p.id}')">
             <i class="fa-brands fa-whatsapp"></i>
           </button>
@@ -1051,6 +1082,67 @@ function renderPatients() {
         </div>
       </div>`;
   }).join('');
+}
+
+async function setCardRefillDuration(id, days) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  p.refillPeriod = days;
+  const base = p.dispensingDate || new Date().toISOString().split('T')[0];
+  p.dispensingDate = base;
+  const d = new Date(base + 'T00:00:00');
+  d.setDate(d.getDate() + days);
+  p.nextRefillDate = d.toISOString().split('T')[0];
+  await persistPatient(p);
+  refreshAllViews();
+  showToast(`✅ Refill updated: ${days} days (${p.nextRefillDate})`);
+}
+
+async function updateCardRefillDate(id, newDate) {
+  const p = patients.find(x => x.id === id);
+  if (!p || !newDate) return;
+  p.nextRefillDate = newDate;
+  await persistPatient(p);
+  refreshAllViews();
+  showToast(`✅ Refill Date: ${newDate}`);
+}
+
+async function updateCardNote(id, newNote) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  p.generalNote = newNote.trim();
+  await persistPatient(p);
+  showToast('📝 Note saved');
+}
+
+function toggleCardInlineEdit(id) {
+  document.getElementById(`inlineEdit-${id}`)?.classList.toggle('open');
+}
+
+async function saveCardInlineEdit(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  p.patientName = document.getElementById(`ie-name-${id}`).value.trim();
+  p.phoneNumber = document.getElementById(`ie-phone-${id}`).value.trim();
+  p.nationalId = document.getElementById(`ie-id-${id}`).value.trim() || p.nationalId;
+  p.approvalNumber = document.getElementById(`ie-apr-${id}`).value.trim();
+  p.policyNumber = document.getElementById(`ie-pol-${id}`).value.trim();
+  p.insuranceCompany = document.getElementById(`ie-comp-${id}`).value.trim();
+  p.policyStartDate = document.getElementById(`ie-pstart-${id}`).value;
+  p.policyEndDate = document.getElementById(`ie-pend-${id}`).value;
+  p.imported = false; // Reviewed & updated -> moves to its natural Refill Date color/group
+  await persistPatient(p);
+  refreshAllViews();
+  showToast('✅ Card updated & moved to Refill schedule');
+}
+
+async function markImportedReviewed(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  p.imported = false;
+  await persistPatient(p);
+  refreshAllViews();
+  showToast('✅ تم تأكيد المراجعة وتصنيف الكارت حسب موعد الـ Refill');
 }
 
 async function toggleBlockPatient(id) {
@@ -1669,11 +1761,11 @@ function renderQrDataHub() {
       <div style="display:flex; flex-direction:column; gap:10px;">
         ${(entry.items || []).map(it => `
           <div style="background:var(--bg-page); border:1px solid var(--border); border-radius:10px; padding:10px;">
-            <div style="display:flex; gap:10px; align-items:center; margin-bottom:8px;">
-              <div class="product-thumb-box" style="width:46px; height:46px;">
+            <div style="display:flex; gap:12px; align-items:center; margin-bottom:8px;">
+              <div class="product-thumb-box large" style="width:68px; height:68px;" ${it.imageUrl ? `onclick="openImageLightbox('${escapeAttr(it.imageUrl)}', '${escapeAttr(it.name)}')" title="Click to zoom"` : ''}>
                 ${it.imageUrl
-                  ? `<img src="${escapeAttr(it.imageUrl)}" alt="${escapeAttr(it.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills\\' style=\\'color:var(--navy-900);\\'></i>'" />`
-                  : `<i class="fa-solid fa-pills" style="color:var(--navy-900);"></i>`}
+                  ? `<img src="${escapeAttr(it.imageUrl)}" alt="${escapeAttr(it.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+                  : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
               </div>
               <div style="flex:1;">
                 <div style="font-weight:800; color:var(--navy-900);">${escapeHtml(it.name)}</div>
@@ -1684,7 +1776,7 @@ function renderQrDataHub() {
             <div class="qr-lines-list">
               ${(it.qrs || []).map(qr => `
                 <div class="qr-line-row" style="background:#fff;">
-                  <div class="qr-line-raw">${escapeHtml(qr.raw)}</div>
+                  <div class="qr-line-raw compact" title="${escapeAttr(qr.raw)}">${escapeHtml(qr.raw)}</div>
                   <div style="display:flex; gap:4px;">
                     <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(qr.raw)}', '${escapeAttr(it.name)}', '${escapeAttr(it.activeIngredient || '')}')">
                       <i class="fa-solid fa-qrcode"></i> QR
@@ -1830,4 +1922,33 @@ function showProductQrModal(rawData, title = 'Product QR', subtitle = '') {
     stage.innerHTML = '<p style="color:var(--red-600);">QR library not loaded</p>';
   }
   document.getElementById('qrCodeDisplayModal').classList.add('open');
+}
+
+
+// ==================== 16. Product Image Zoom Lightbox ====================
+let lightboxScale = 1;
+
+function openImageLightbox(url, title = 'Product Image') {
+  if (!url) return;
+  lightboxScale = 1;
+  const img = document.getElementById('lightboxImg');
+  img.src = url;
+  img.style.transform = 'scale(1)';
+  document.getElementById('lightboxTitle').textContent = title || 'Product Image';
+  document.getElementById('imageLightboxModal').classList.add('open');
+}
+
+function zoomLightbox(delta) {
+  lightboxScale = Math.min(4, Math.max(0.5, lightboxScale + delta));
+  document.getElementById('lightboxImg').style.transform = `scale(${lightboxScale.toFixed(2)})`;
+}
+
+function resetLightboxZoom() {
+  lightboxScale = 1;
+  document.getElementById('lightboxImg').style.transform = 'scale(1)';
+}
+
+function handleLightboxWheel(e) {
+  e.preventDefault();
+  zoomLightbox(e.deltaY < 0 ? 0.2 : -0.2);
 }

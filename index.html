@@ -874,6 +874,24 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: Product Image Zoom Lightbox ==================== -->
+  <div id="imageLightboxModal" class="mirs-modal-backdrop" style="z-index: 200060;">
+    <div class="mirs-modal wide" style="max-width:680px;">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-magnifying-glass-plus" style="color:var(--orange-500);"></i> <span id="lightboxTitle">Product Image</span></div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('imageLightboxModal')">✕</button>
+      </div>
+      <div class="lightbox-stage" id="lightboxStage" onwheel="handleLightboxWheel(event)">
+        <img id="lightboxImg" src="" alt="Product" />
+      </div>
+      <div style="display:flex; justify-content:center; gap:8px; margin-top:12px;">
+        <button type="button" class="btn btn-sm btn-outline" onclick="zoomLightbox(-0.3)">➖ Zoom Out</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="resetLightboxZoom()">100%</button>
+        <button type="button" class="btn btn-sm btn-orange" onclick="zoomLightbox(0.3)">➕ Zoom In</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: Scannable QR Code Generator ==================== -->
   <div id="qrCodeDisplayModal" class="mirs-modal-backdrop" style="z-index: 200040;">
     <div class="mirs-modal" style="max-width:420px; text-align:center;">

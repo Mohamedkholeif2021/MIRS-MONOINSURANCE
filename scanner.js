@@ -621,10 +621,10 @@ function renderScannedGroups(highlightKey = null) {
       <div class="qr-item-group-card ${isFlash}" style="border-inline-start-color:${borderCol};">
         <div class="qr-item-header">
           <div style="display:flex; gap:12px; align-items:flex-start;">
-            <div class="product-thumb-box">
+            <div class="product-thumb-box large" ${grp.imageUrl ? `onclick="openImageLightbox('${escapeAttr(grp.imageUrl)}', '${escapeAttr(grp.name)}')" title="اضغط للتكبير والزوم"` : ''}>
               ${grp.imageUrl
-                ? `<img src="${escapeAttr(grp.imageUrl)}" alt="${escapeAttr(grp.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
-                : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
+                ? `<img src="${escapeAttr(grp.imageUrl)}" alt="${escapeAttr(grp.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-2x\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+                : `<i class="fa-solid fa-pills fa-2x" style="color:var(--navy-900);"></i>`}
             </div>
             <div>
               <div class="qr-item-title bidi-text">${escapeHtml(grp.name)}</div>
@@ -654,7 +654,7 @@ function renderScannedGroups(highlightKey = null) {
           ${grp.qrs.map((q, idx) => `
             <div class="qr-line-row">
               <div style="flex:1; min-width:0;">
-                <div class="qr-line-raw">${escapeHtml(q.raw)}</div>
+                <div class="qr-line-raw compact" title="${escapeAttr(q.raw)}">${escapeHtml(q.raw)}</div>
                 ${(q.exp || q.lot || q.sn) ? `
                   <div class="qr-meta-chips ltr-code">
                     ${q.exp ? `<span class="badge badge-navy">EXP: ${escapeHtml(q.exp)}</span>` : ''}
