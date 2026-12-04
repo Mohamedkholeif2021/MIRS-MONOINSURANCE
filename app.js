@@ -525,12 +525,15 @@ function handleLogout() {
 async function loadFromSupabase() {
   if (!supabaseClient || !currentUser) return;
   const oneYearAgo = new Date(Date.now() - 365 * 86400000).toISOString();
-  const [{ data: pData }, { data: hData }, { data: qData }, { data: aData }] = await Promise.all([
+  const [{ data: pData, error: pErr }, { data: hData }, { data: qData }, { data: aData }] = await Promise.all([
     supabaseClient.from('mirs_patients').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }),
     supabaseClient.from('mirs_queue_history').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false }).limit(2000),
     supabaseClient.from('mirs_qr_sessions').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }).limit(1000),
     supabaseClient.from('mirs_attachments').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false })
   ]);
+  if (pErr) {
+    showToast(`⚠️ Sync Error: ${pErr.message}`);
+  }
   if (Array.isArray(pData)) patients = pData.map(mapDbPatient);
   if (Array.isArray(hData)) queueHistory = hData;
   if (Array.isArray(qData)) {
