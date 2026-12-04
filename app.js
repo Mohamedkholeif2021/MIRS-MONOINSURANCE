@@ -2222,7 +2222,6 @@ function setTpPrinterType(type) {
 function buildThermalCardHtml(p, isPreview = true) {
   const nowStr = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const phName = currentUser ? `Pharmacy ${currentUser.pharmacy_code}` : 'MIRS Insurance';
-  const qSvgId = isPreview ? 'tp-q-bc-prev' : 'tp-q-bc-print';
   const idSvgId = isPreview ? 'tp-id-bc-prev' : 'tp-id-bc-print';
 
   return `
@@ -2241,9 +2240,8 @@ function buildThermalCardHtml(p, isPreview = true) {
         <strong class="bidi-text">${escapeHtml(p.patientName || 'Insurance Patient')}</strong>
       </div>
       ${tpState.delivery ? `<div style="text-align:center; margin-bottom:4px;"><span style="background:#000; color:#fff; padding:2px 10px; border-radius:999px; font-size:0.72rem; font-weight:800;">🚚 DELIVERY</span></div>` : ''}
-      <div style="display:flex; align-items:center; justify-content:center; gap:14px; margin:6px 0;">
-        <div style="font-size:2.6rem; font-weight:900; line-height:1;">${p.queueNumber || '—'}</div>
-        <svg id="${qSvgId}"></svg>
+      <div style="text-align:center; margin:6px 0;">
+        <div style="font-size:2.8rem; font-weight:900; line-height:1;">${p.queueNumber || '—'}</div>
       </div>
       <div style="border-top:1px solid #cbd5e1; padding-top:6px; text-align:center;">
         <div style="font-size:0.68rem; font-weight:800; letter-spacing:0.5px;">NATIONAL ID</div>
@@ -2258,7 +2256,6 @@ function renderThermalPreview() {
   document.getElementById('tpPreviewStage').innerHTML = buildThermalCardHtml(p, true);
   if (typeof JsBarcode !== 'undefined') {
     try {
-      JsBarcode('#tp-q-bc-prev', String(p.queueNumber || '0'), { format: 'CODE128', width: 1.6, height: 34, displayValue: false, margin: 0 });
       JsBarcode('#tp-id-bc-prev', String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
     } catch {}
   }
@@ -2271,7 +2268,6 @@ function executeThermalModalPrint() {
   printArea.innerHTML = buildThermalCardHtml(p, false);
   if (typeof JsBarcode !== 'undefined') {
     try {
-      JsBarcode('#tp-q-bc-print', String(p.queueNumber || '0'), { format: 'CODE128', width: 1.6, height: 34, displayValue: false, margin: 0 });
       JsBarcode('#tp-id-bc-print', String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
     } catch {}
   }
