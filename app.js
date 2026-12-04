@@ -1082,7 +1082,8 @@ function renderPatients() {
             <input type="text" id="ie-id-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="National ID" value="${escapeAttr(p.nationalId || '')}" />
             <input type="text" id="ie-apr-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="Approval #" value="${escapeAttr(p.approvalNumber || '')}" />
             <input type="text" id="ie-pol-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="Policy #" value="${escapeAttr(p.policyNumber || '')}" />
-            <input type="text" id="ie-comp-${p.id}" class="form-input bidi-text" list="insuranceCompaniesList" style="padding:5px 8px; font-size:0.78rem;" placeholder="Insurance Co." value="${escapeAttr(p.insuranceCompany || '')}" />
+            <input type="text" id="ie-comp-${p.id}" class="form-input bidi-text" list="insuranceCompaniesList" style="padding:5px 8px; font-size:0.78rem;" placeholder="Insurance Co." value="${escapeAttr(p.insuranceCompany || '')}" onfocus="renderCompanyChips('${p.id}')" oninput="renderCompanyChips('${p.id}')" />
+            <div id="ie-comp-sug-${p.id}" style="grid-column:span 2; display:flex; flex-wrap:wrap; gap:4px;"></div>
             <input type="date" id="ie-pstart-${p.id}" class="form-input" style="padding:5px 8px; font-size:0.78rem;" title="Policy Start" value="${p.policyStartDate || ''}" />
             <input type="date" id="ie-pend-${p.id}" class="form-input" style="padding:5px 8px; font-size:0.78rem;" title="Policy End" value="${p.policyEndDate || ''}" />
           </div>
@@ -1098,6 +1099,9 @@ function renderPatients() {
           </button>
           <button class="btn btn-sm btn-primary" onclick="checkPatientPolicyFromCard('${p.id}')" title="Check Policy">
             <i class="fa-solid fa-shield-halved"></i> Check Policy
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="openDrugsManager('patient', '${p.id}')" title="Manage Medications">
+            💊 Drugs (${(p.drugsList || []).length})
           </button>
           <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
             <i class="fa-solid fa-qrcode"></i> QR
@@ -1469,6 +1473,7 @@ async function handleSaveScannedSessionToMirs(session) {
   window.scannerSession.nationalId = '';
   localStorage.removeItem('mirs_scanner_groups');
   refreshAllViews();
+  if (document.getElementById('drugsManagerModal')?.classList.contains('open')) renderDmAttachedList();
   closeBarcodeScanner();
 }
 
@@ -2273,4 +2278,201 @@ function executeThermalModalPrint() {
   }
   closeModal('thermalPrintModal');
   window.print();
+}
+
+
+// ==================== 19. Mobile-Friendly Insurance Company Suggestions ====================
+const CHI_INSURANCE_COMPANIES = [
+  'Bupa Arabia (بوبا العربية)',
+  'Tawuniya (التعاونية)',
+  'MedGulf (ميدغلف)',
+  'Al Rajhi Takaful (تكافل الراجحي)',
+  'GIG (مجموعة الخليج للتأمين)',
+  'Walaa (ولاء للتأمين)',
+  'Malath (ملاذ للتأمين)',
+  'Al-Etihad (الاتحاد للتأمين)',
+  'Wataniya (الوطنية للتأمين)',
+  'Arabian Shield (الدرع العربي)',
+  'Alinma Tokio Marine (الإنماء طوكيو)',
+  'Salama (سلامة للتأمين)',
+  'Gulf Union (اتحاد الخليج)',
+  'ACIG (أسيج للتأمين)',
+  'Buruj (بروج للتأمين)',
+  'Al-Sagr (الصقر للتأمين)',
+  'LIVA (ليفا للتأمين)',
+  'Mutakamela (متكاملة)',
+  'Chubb Arabia (تشب)',
+  'GlobeMed (غلوب ميد)'
+];
+
+function renderCompanyChips(patientId) {
+  const input = document.getElementById(`ie-comp-${patientId}`);
+  const box = document.getElementById(`ie-comp-sug-${patientId}`);
+  if (!input || !box) return;
+  const q = (input.value || '').trim().toLowerCase();
+  const matches = CHI_INSURANCE_COMPANIES.filter(c => !q || c.toLowerCase().includes(q)).slice(0, 8);
+  box.innerHTML = matches.map(c => `
+    <button type="button" class="card-dur-btn" style="font-size:0.7rem;"
+            onclick="document.getElementById('ie-comp-${patientId}').value='${escapeAttr(c)}'; document.getElementById('ie-comp-sug-${patientId}').innerHTML='';">
+      ${escapeHtml(c)}
+    </button>`).join('');
+}
+
+// ==================== 20. Drugs Manager Popup (Search + Scan + Image + Qty) ====================
+let dmTarget = { type: 'form', patientId: null };
+
+function openDrugsManager(type, patientId = null) {
+  dmTarget = { type, patientId };
+  const p = patientId ? patients.find(x => x.id === patientId) : null;
+  const apr = p ? p.approvalNumber : (document.getElementById('approvalNumber')?.value || '');
+  const inv = p ? p.invoiceNumber : (document.getElementById('invoiceNumber')?.value || '');
+  document.getElementById('dmSubtitle').textContent = p
+    ? `${p.patientName || p.nationalId} ${apr ? `| Apr: ${apr}` : ''} ${inv ? `| Inv: ${inv}` : ''}`
+    : `New Record ${apr ? `| Apr: ${apr}` : ''} ${inv ? `| Inv: ${inv}` : ''}`;
+
+  document.getElementById('dmSearchInput').value = '';
+  document.getElementById('dmSearchResults').innerHTML = '';
+  renderDmAttachedList();
+  document.getElementById('drugsManagerModal').classList.add('open');
+}
+
+function getDmDrugsArray() {
+  if (dmTarget.type === 'form') return formDrugsList;
+  const p = patients.find(x => x.id === dmTarget.patientId);
+  if (!p) return [];
+  if (!p.drugsList) p.drugsList = [];
+  return p.drugsList;
+}
+
+async function syncDmAfterChange() {
+  renderDmAttachedList();
+  if (dmTarget.type === 'form') {
+    renderFormDrugsPreview();
+  } else {
+    const p = patients.find(x => x.id === dmTarget.patientId);
+    if (p) await persistPatient(p);
+    refreshAllViews();
+  }
+}
+
+function renderDmSearchResults() {
+  const q = (document.getElementById('dmSearchInput').value || '').trim().toLowerCase();
+  const box = document.getElementById('dmSearchResults');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+
+  // Search productsDB first (has images & active ingredients), then fallback to DRUGS_DB
+  let matches = (window.productsDB || []).filter(p =>
+    (p.Name && p.Name.toLowerCase().includes(q)) ||
+    (p.ActiveIngredient && p.ActiveIngredient.toLowerCase().includes(q)) ||
+    (p.Code && p.Code.includes(q))
+  ).slice(0, 15);
+
+  if (matches.length === 0 && drugsFuse) {
+    matches = drugsFuse.search(q).slice(0, 15).map(r => ({
+      Code: String(r.item.Code || ''),
+      Name: r.item['Item Name'] || '',
+      ActiveIngredient: '',
+      imageUrl: ''
+    }));
+  }
+
+  box.innerHTML = matches.map(m => `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 10px; border:1px solid var(--border); border-radius:8px; background:#fff;">
+      <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+        <div class="product-thumb-box" style="width:42px; height:42px;">
+          ${m.imageUrl
+            ? `<img src="${escapeAttr(m.imageUrl)}" alt="${escapeAttr(m.Name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+            : `<i class="fa-solid fa-pills" style="color:var(--navy-900);"></i>`}
+        </div>
+        <div style="min-width:0;">
+          <div style="font-weight:800; font-size:0.84rem; color:var(--navy-900);">${escapeHtml(m.Name)}</div>
+          <div style="font-size:0.74rem; color:var(--orange-600);">${escapeHtml(m.ActiveIngredient || '')} <span class="ltr-code">(${escapeHtml(m.Code)})</span></div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm btn-orange" onclick='addDrugFromManager(${JSON.stringify(m).replace(/'/g, "&#39;")})'>+ Add</button>
+    </div>`).join('');
+}
+
+async function addDrugFromManager(item) {
+  const arr = getDmDrugsArray();
+  const existing = arr.find(d => d.code === item.Code && item.Code);
+  if (existing) {
+    existing.qty = (Number(existing.qty) || 1) + 1;
+  } else {
+    arr.unshift({
+      code: item.Code || '',
+      name: item.Name || '',
+      activeIngredient: item.ActiveIngredient || '',
+      imageUrl: item.imageUrl || '',
+      qty: 1,
+      qrs: []
+    });
+  }
+  document.getElementById('dmSearchResults').innerHTML = '';
+  document.getElementById('dmSearchInput').value = '';
+  await syncDmAfterChange();
+  showToast(`✅ Added: ${item.Name}`);
+}
+
+function renderDmAttachedList() {
+  const arr = getDmDrugsArray();
+  document.getElementById('dmCountBadge').textContent = arr.length;
+  const box = document.getElementById('dmAttachedList');
+  if (!box) return;
+
+  if (arr.length === 0) {
+    box.innerHTML = `<div style="text-align:center; padding:24px; color:var(--text-muted); font-size:0.84rem;">No drugs attached yet. Search above or tap Scan QR.</div>`;
+    return;
+  }
+
+  box.innerHTML = arr.map((d, idx) => {
+    const qty = Number(d.qty) || (d.qrs?.length || 1);
+    return `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px; background:var(--bg-page); border:1.5px solid var(--border); border-radius:10px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
+          <div class="product-thumb-box large" style="width:58px; height:58px;" ${d.imageUrl ? `onclick="openImageLightbox('${escapeAttr(d.imageUrl)}', '${escapeAttr(d.name)}')" title="Click to zoom"` : ''}>
+            ${d.imageUrl
+              ? `<img src="${escapeAttr(d.imageUrl)}" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+              : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
+          </div>
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:0.88rem; color:var(--navy-900);">${escapeHtml(d.name)}</div>
+            ${d.activeIngredient ? `<div style="font-size:0.75rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(d.activeIngredient)}</div>` : ''}
+            <div style="font-size:0.72rem; color:var(--text-muted);">
+              Code: <span class="ltr-code">${escapeHtml(d.code || '—')}</span>
+              ${d.qrs?.length ? ` | <span class="badge badge-orange">${d.qrs.length} QR</span>` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="changeDmDrugQty(${idx}, -1)">-</button>
+          <strong class="ltr-code" style="min-width:24px; text-align:center;">${qty}</strong>
+          <button type="button" class="btn btn-sm btn-outline" onclick="changeDmDrugQty(${idx}, 1)">+</button>
+          ${d.qrs?.length ? `<button type="button" class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(d.qrs[0].raw)}', '${escapeAttr(d.name)}', '${escapeAttr(d.activeIngredient || '')}')"><i class="fa-solid fa-qrcode"></i></button>` : ''}
+          <button type="button" class="btn btn-sm btn-danger" onclick="removeDmDrug(${idx})">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function changeDmDrugQty(idx, delta) {
+  const arr = getDmDrugsArray();
+  if (!arr[idx]) return;
+  const cur = Number(arr[idx].qty) || 1;
+  arr[idx].qty = Math.max(1, cur + delta);
+  await syncDmAfterChange();
+}
+
+async function removeDmDrug(idx) {
+  const ok = await showCssArtConfirm('Remove Drug', 'تأكيد حذف هذا الدواء؟ / Confirm remove this drug?');
+  if (!ok) return;
+  const arr = getDmDrugsArray();
+  arr.splice(idx, 1);
+  await syncDmAfterChange();
+  showToast('🗑️ Drug removed');
+}
+
+function openScannerFromDrugsManager() {
+  openScannerForTarget(dmTarget.type, dmTarget.patientId);
 }

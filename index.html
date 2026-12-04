@@ -393,8 +393,8 @@
                 <span data-i18n="lblAttachedDrugs">Attached Medications &amp; Scanned QRs</span>
               </strong>
               <div style="display:flex; gap:8px;">
-                <button type="button" class="btn btn-sm btn-primary" onclick="openDrugPicker('form')">
-                  <i class="fa-solid fa-magnifying-glass-plus"></i> <span data-i18n="btnPickDrug">Pick Drug</span>
+                <button type="button" class="btn btn-sm btn-primary" onclick="openDrugsManager('form')">
+                  <i class="fa-solid fa-pills"></i> <span>Manage Drugs</span>
                 </button>
                 <button type="button" class="btn btn-sm btn-orange" onclick="openScannerForTarget('form')">
                   <i class="fa-solid fa-qrcode"></i> <span data-i18n="btnScanDrugs">Scan QR</span>
@@ -985,6 +985,36 @@
         <button type="button" class="btn btn-sm btn-outline" onclick="zoomLightbox(-0.3)">➖ Zoom Out</button>
         <button type="button" class="btn btn-sm btn-primary" onclick="resetLightboxZoom()">100%</button>
         <button type="button" class="btn btn-sm btn-orange" onclick="zoomLightbox(0.3)">➕ Zoom In</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Drugs Manager (Search + Scan + Image + Qty) ==================== -->
+  <div id="drugsManagerModal" class="mirs-modal-backdrop" style="z-index: 200035;">
+    <div class="mirs-modal wide" style="max-width:760px;">
+      <div class="card-header">
+        <div>
+          <div class="card-title"><i class="fa-solid fa-pills" style="color:var(--orange-500);"></i> Patient Medications (Drugs)</div>
+          <div id="dmSubtitle" style="font-size:0.78rem; color:var(--text-muted);"></div>
+        </div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('drugsManagerModal')">✕</button>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <input type="text" id="dmSearchInput" class="form-input bidi-text" style="flex:1; min-width:200px;" placeholder="🔍 Search drug by name, active ingredient, or code..." oninput="renderDmSearchResults()" />
+        <button type="button" class="btn btn-orange" onclick="openScannerFromDrugsManager()">
+          <i class="fa-solid fa-qrcode"></i> Scan QR
+        </button>
+      </div>
+      <div id="dmSearchResults" style="max-height:180px; overflow-y:auto; display:flex; flex-direction:column; gap:5px; margin-bottom:12px;"></div>
+
+      <div style="font-weight:800; font-size:0.86rem; color:var(--navy-900); margin-bottom:8px;">
+        Attached Drugs (<span id="dmCountBadge">0</span>)
+      </div>
+      <div id="dmAttachedList" style="max-height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn btn-primary" onclick="closeModal('drugsManagerModal')">Done</button>
       </div>
     </div>
   </div>
