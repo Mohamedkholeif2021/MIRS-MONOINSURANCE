@@ -282,8 +282,100 @@ function registerServiceWorker() {
 }
 
 // ==================== 3. Pharmacy Login / Register (Isolated per Pharmacy) ====================
+function createProxyClient() {
+  const callProxy = async (payload) => {
+    const res = await fetch('/api/sb', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const text = await res.text();
+    let parsed = null;
+    try { parsed = text ? JSON.parse(text) : null; } catch { parsed = text; }
+    if (!res.ok) return { data: null, error: { message: parsed?.error || parsed?.message || text || `HTTP ${res.status}` } };
+    return { data: parsed, error: null };
+  };
+
+  return {
+    from(table) {
+      const state = { table, action: 'select', select: '*', match: {}, gte: {}, order: null, limit: null, data: null, singleMode: null };
+      const builder = {
+        select(cols = '*') { state.select = cols; return builder; },
+        insert(rows) { state.action = 'insert'; state.data = rows; return builder; },
+        upsert(rows) { state.action = 'upsert'; state.data = rows; return builder; },
+        update(rows) { state.action = 'update'; state.data = rows; return builder; },
+        delete() { state.action = 'delete'; return builder; },
+        eq(k, v) { state.match[k] = v; return builder; },
+        gte(k, v) { state.gte[k] = v; return builder; },
+        order(col, opts = {}) { state.order = `${col}.${opts.ascending === false ? 'desc' : 'asc'}`; return builder; },
+        limit(n) { state.limit = n; return builder; },
+        single() { state.singleMode = 'single'; return builder; },
+        maybeSingle() { state.singleMode = 'maybeSingle'; return builder; },
+        async then(resolve, reject) {
+          try {
+            const res = await callProxy(state);
+            if (!res.error && state.singleMode && Array.isArray(res.data)) {
+              res.data = res.data[0] || null;
+            }
+            resolve(res);
+          } catch (err) {
+            if (reject) reject(err);
+            else resolve({ data: null, error: err });
+          }
+        }
+      };
+      return builder;
+    },
+    storage: {
+      from(bucket) {
+        return {
+          async upload(path, file, opts = {}) {
+            const base64 = await new Promise((res, rej) => {
+              const r = new FileReader();
+              r.onload = () => res(String(r.result).split(',')[1] || '');
+              r.onerror = rej;
+              r.readAsDataURL(file);
+            });
+            const r = await callProxy({ action: 'storage_upload', bucket, path, base64, contentType: opts.contentType || file.type });
+            if (r.error) return { data: null, error: r.error };
+            window._lastProxyFileUrl = r.data?.publicUrl || '';
+            return { data: r.data, error: null };
+          },
+          getPublicUrl(path) {
+            return { data: { publicUrl: `/api/sb?file=1&bucket=${encodeURIComponent(bucket)}&path=${encodeURIComponent(path)}` } };
+          },
+          async remove(paths = []) {
+            for (const p of paths) {
+              await callProxy({ action: 'storage_remove', bucket, path: p });
+            }
+            return { data: true, error: null };
+          }
+        };
+      }
+    },
+    channel() {
+      const sub = {
+        on() { return sub; },
+        subscribe() {
+          if (!window._mirsProxyPoll) {
+            window._mirsProxyPoll = setInterval(() => {
+              if (currentUser && !document.hidden) loadFromSupabase();
+            }, 8000);
+          }
+          return sub;
+        }
+      };
+      return sub;
+    }
+  };
+}
+
 function initSupabaseClient() {
   const cfg = window.MIRS_CONFIG || {};
+  if (cfg.PROXY_MODE && window.location.protocol !== 'file:') {
+    supabaseClient = createProxyClient();
+    return;
+  }
   if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && typeof supabase !== 'undefined') {
     try {
       supabaseClient = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
