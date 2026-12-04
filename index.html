@@ -23,6 +23,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
 
   <link rel="stylesheet" href="styles.css" />
   <script src="env.js"></script>
@@ -984,6 +985,39 @@
         <button type="button" class="btn btn-sm btn-outline" onclick="zoomLightbox(-0.3)">➖ Zoom Out</button>
         <button type="button" class="btn btn-sm btn-primary" onclick="resetLightboxZoom()">100%</button>
         <button type="button" class="btn btn-sm btn-orange" onclick="zoomLightbox(0.3)">➕ Zoom In</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Thermal Print Preview (Label / 80mm Roll) ==================== -->
+  <div id="thermalPrintModal" class="mirs-modal-backdrop" style="z-index: 200045;">
+    <div class="mirs-modal" style="max-width:500px;">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-print" style="color:var(--orange-500);"></i> Thermal Label Preview</div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('thermalPrintModal')">✕</button>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+        <button type="button" class="btn btn-sm btn-outline" id="tpDeliveryBtn" onclick="toggleTpOption('delivery')">🚚 Delivery: No</button>
+        <button type="button" class="btn btn-sm btn-outline" id="tpWatermarkBtn" onclick="toggleTpOption('watermark')">💧 Watermark: No</button>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
+        <button type="button" class="btn btn-outline" id="tpTypeLabel" onclick="setTpPrinterType('label')" style="border-color:var(--navy-900); background:var(--navy-50);">
+          🏷️ Label Printer
+        </button>
+        <button type="button" class="btn btn-outline" id="tpTypeRoll" onclick="setTpPrinterType('epson')">
+          🧾 80mm Roll
+        </button>
+      </div>
+
+      <div id="tpPreviewStage" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px;"></div>
+
+      <div style="display:flex; gap:8px;">
+        <button type="button" class="btn btn-outline" style="flex:1;" onclick="closeModal('thermalPrintModal')">Cancel</button>
+        <button type="button" class="btn btn-primary" style="flex:2;" onclick="executeThermalModalPrint()">
+          <i class="fa-solid fa-print"></i> Print Now
+        </button>
       </div>
     </div>
   </div>

@@ -1205,15 +1205,11 @@ async function deletePatient(id) {
 
 // ==================== 9. Dispensing Queue & History ====================
 function getNextUniqueQueueNumber() {
-  const todayStr = new Date().toISOString().split('T')[0];
-  const activeNums = patients.filter(x => x.inQueue && x.queueNumber).map(x => Number(x.queueNumber));
-  const todayHistoryNums = queueHistory
-    .filter(h => (h.created_at || '').startsWith(todayStr) && h.queue_number)
-    .map(h => Number(h.queue_number));
-  const used = new Set([...activeNums, ...todayHistoryNums]);
-  let candidate = Math.max(0, ...used) + 1;
-  while (used.has(candidate)) candidate++;
-  return candidate;
+  const activeNums = patients
+    .filter(x => x.inQueue && x.queueNumber)
+    .map(x => Number(x.queueNumber));
+  if (activeNums.length === 0) return 1;
+  return Math.max(...activeNums) + 1;
 }
 
 async function addToQueue(id) {
@@ -1281,6 +1277,7 @@ function renderQueue() {
         </td>
         <td>
           <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm btn-primary" onclick="openQueuePrintModal('${p.id}')" title="Print Thermal Label">🖨️</button>
             <button class="btn btn-sm btn-emerald" onclick="openRefillCompleteModal('${p.id}')">✓ Done</button>
             <button class="btn btn-sm btn-danger" onclick="removeFromQueue('${p.id}')">✕</button>
           </div>
@@ -2192,4 +2189,92 @@ async function deleteAttachment(attId) {
   updateFormAttachCount();
   renderPatients();
   showToast('🗑️ تم حذف المرفق');
+}
+
+
+// ==================== 18. Thermal Print Preview Modal (Queue Row Print) ====================
+let tpState = { patientId: null, delivery: false, watermark: false, type: 'label' };
+
+function openQueuePrintModal(patientId) {
+  tpState.patientId = patientId;
+  renderThermalPreview();
+  document.getElementById('thermalPrintModal').classList.add('open');
+}
+
+function toggleTpOption(opt) {
+  tpState[opt] = !tpState[opt];
+  document.getElementById('tpDeliveryBtn').textContent = `🚚 Delivery: ${tpState.delivery ? 'Yes' : 'No'}`;
+  document.getElementById('tpWatermarkBtn').textContent = `💧 Watermark: ${tpState.watermark ? 'Yes' : 'No'}`;
+  renderThermalPreview();
+}
+
+function setTpPrinterType(type) {
+  tpState.type = type;
+  const lblBtn = document.getElementById('tpTypeLabel');
+  const rollBtn = document.getElementById('tpTypeRoll');
+  lblBtn.style.borderColor = type === 'label' ? 'var(--navy-900)' : 'var(--border)';
+  lblBtn.style.background = type === 'label' ? 'var(--navy-50)' : '#fff';
+  rollBtn.style.borderColor = type === 'epson' ? 'var(--navy-900)' : 'var(--border)';
+  rollBtn.style.background = type === 'epson' ? 'var(--navy-50)' : '#fff';
+  renderThermalPreview();
+}
+
+function buildThermalCardHtml(p, isPreview = true) {
+  const nowStr = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const phName = currentUser ? `Pharmacy ${currentUser.pharmacy_code}` : 'MIRS Insurance';
+  const qSvgId = isPreview ? 'tp-q-bc-prev' : 'tp-q-bc-print';
+  const idSvgId = isPreview ? 'tp-id-bc-prev' : 'tp-id-bc-print';
+
+  return `
+    <div class="thermal-label-card" style="position:relative; background:#fff; border:2px solid #0f172a; border-radius:10px; padding:12px; width:${tpState.type === 'epson' ? '76mm' : '100%'}; margin:0 auto; overflow:hidden; color:#000;">
+      ${tpState.watermark && tpState.delivery ? `
+        <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:2.2rem; font-weight:900; color:rgba(249,115,22,0.14); transform:rotate(-25deg); pointer-events:none;">
+          DELIVERY
+        </div>` : ''}
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:0.74rem; border-bottom:1px solid #cbd5e1; padding-bottom:5px; margin-bottom:6px;">
+        <span>${nowStr}</span>
+        <strong style="font-size:0.85rem;">${escapeHtml(phName)}</strong>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:0.78rem; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+        <span>${p.approvalNumber ? `Apr: <strong>${escapeHtml(p.approvalNumber)}</strong>` : `Pol: <strong>${escapeHtml(p.policyNumber || '—')}</strong>`}</span>
+        <span>${p.phoneNumber ? `📱 ${escapeHtml(p.phoneNumber)}` : ''}</span>
+        <strong class="bidi-text">${escapeHtml(p.patientName || 'Insurance Patient')}</strong>
+      </div>
+      ${tpState.delivery ? `<div style="text-align:center; margin-bottom:4px;"><span style="background:#000; color:#fff; padding:2px 10px; border-radius:999px; font-size:0.72rem; font-weight:800;">🚚 DELIVERY</span></div>` : ''}
+      <div style="display:flex; align-items:center; justify-content:center; gap:14px; margin:6px 0;">
+        <div style="font-size:2.6rem; font-weight:900; line-height:1;">${p.queueNumber || '—'}</div>
+        <svg id="${qSvgId}"></svg>
+      </div>
+      <div style="border-top:1px solid #cbd5e1; padding-top:6px; text-align:center;">
+        <div style="font-size:0.68rem; font-weight:800; letter-spacing:0.5px;">NATIONAL ID</div>
+        <svg id="${idSvgId}"></svg>
+      </div>
+    </div>`;
+}
+
+function renderThermalPreview() {
+  const p = patients.find(x => x.id === tpState.patientId);
+  if (!p) return;
+  document.getElementById('tpPreviewStage').innerHTML = buildThermalCardHtml(p, true);
+  if (typeof JsBarcode !== 'undefined') {
+    try {
+      JsBarcode('#tp-q-bc-prev', String(p.queueNumber || '0'), { format: 'CODE128', width: 1.6, height: 34, displayValue: false, margin: 0 });
+      JsBarcode('#tp-id-bc-prev', String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
+    } catch {}
+  }
+}
+
+function executeThermalModalPrint() {
+  const p = patients.find(x => x.id === tpState.patientId);
+  if (!p) return;
+  const printArea = document.getElementById('mirsPrintArea');
+  printArea.innerHTML = buildThermalCardHtml(p, false);
+  if (typeof JsBarcode !== 'undefined') {
+    try {
+      JsBarcode('#tp-q-bc-print', String(p.queueNumber || '0'), { format: 'CODE128', width: 1.6, height: 34, displayValue: false, margin: 0 });
+      JsBarcode('#tp-id-bc-print', String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
+    } catch {}
+  }
+  closeModal('thermalPrintModal');
+  window.print();
 }
