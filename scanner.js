@@ -48,12 +48,23 @@ async function initScannerDatabases() {
     }
   };
 
-  // Load local drugs.json first (fast offline)
+  // Load local drugs.json first (fast offline) and populate productsDB immediately
   const localDrugs = await safeFetchJson('drugs.json');
   window.DRUGS_DB = Array.isArray(localDrugs) ? localDrugs : [];
   if (typeof initDrugsFuse === 'function') initDrugsFuse();
+  window.productsDB = window.DRUGS_DB.map(d => ({
+    Code: String(d.Code || '').trim(),
+    GTIN: '',
+    Barcode: '',
+    Name: d['Item Name'] || '',
+    NameAr: '',
+    ActiveIngredient: '',
+    Brand: '',
+    imageUrl: ''
+  }));
+  buildMasterBarcodeIndex();
 
-  // Load Master 1, 2, 3 in background for GTIN + Active Ingredient
+  // Load Master 1, 2, 3 in background for GTIN + Active Ingredient + Images
   const [m1, m2, m3] = await Promise.all([safeFetchJson(url1), safeFetchJson(url2), safeFetchJson(url3)]);
   const combined = [...m1, ...m2, ...m3];
 
@@ -68,20 +79,8 @@ async function initScannerDatabases() {
       Brand: p?.Brand || p?.brand || '',
       imageUrl: p?.itemurl || p?.ItemURL || p?.image_url || ''
     })).filter(p => p.Code || p.Name);
-  } else {
-    // Fallback to drugs.json mapped into productsDB
-    window.productsDB = window.DRUGS_DB.map(d => ({
-      Code: String(d.Code || '').trim(),
-      GTIN: '',
-      Barcode: '',
-      Name: d['Item Name'] || '',
-      NameAr: '',
-      ActiveIngredient: '',
-      Brand: ''
-    }));
+    buildMasterBarcodeIndex();
   }
-
-  buildMasterBarcodeIndex();
   console.log(`✅ MIRS Scanner DB Ready: ${window.productsDB.length} products indexed.`);
 }
 
@@ -745,6 +744,7 @@ function toggleScannerSearchMode() {
   if (window.scannerInputMode === 'search') {
     btn.classList.replace('btn-outline', 'btn-orange');
     inp.placeholder = 'ابحث باسم الدواء أو المادة الفعالة...';
+    if ((inp.value || '').trim().length >= 2) handleScannerManualInput();
   } else {
     btn.classList.replace('btn-orange', 'btn-outline');
     inp.placeholder = 'امسح بالباركود أو اكتب الكود/الـ QR يدوياً...';
@@ -758,17 +758,40 @@ function handleScannerManualInput() {
   const box = document.getElementById('scannerSearchSuggestions');
   if (q.length < 2) { box.innerHTML = ''; return; }
 
-  const matches = window.productsDB.filter(p =>
+  let matches = (window.productsDB || []).filter(p =>
     (p.Name && p.Name.toLowerCase().includes(q)) ||
+    (p.NameAr && p.NameAr.toLowerCase().includes(q)) ||
     (p.ActiveIngredient && p.ActiveIngredient.toLowerCase().includes(q)) ||
-    (p.Code && p.Code.includes(q))
+    (p.Code && p.Code.toLowerCase().includes(q))
   ).slice(0, 12);
 
+  if (matches.length === 0 && Array.isArray(window.DRUGS_DB)) {
+    matches = window.DRUGS_DB.filter(d =>
+      (d['Item Name'] && d['Item Name'].toLowerCase().includes(q)) ||
+      (d.Code && String(d.Code).includes(q))
+    ).slice(0, 12).map(d => ({
+      Code: String(d.Code || ''),
+      Name: d['Item Name'] || '',
+      ActiveIngredient: '',
+      imageUrl: ''
+    }));
+  }
+
+  if (matches.length === 0) {
+    box.innerHTML = `<div style="padding:8px 10px; font-size:0.8rem; color:var(--text-muted); text-align:center;">لا توجد نتائج مطابقة</div>`;
+    return;
+  }
+
   box.innerHTML = matches.map(p => `
-    <div style="padding:7px 10px; border:1px solid var(--border); border-radius:6px; margin-bottom:4px; cursor:pointer; background:#fff;"
+    <div style="display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid var(--border); border-radius:6px; margin-bottom:4px; cursor:pointer; background:#fff;"
          onclick='selectScannerSearchProduct(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
-      <div style="font-weight:700; font-size:0.84rem; color:var(--navy-900);">${escapeHtml(p.Name)}</div>
-      <div style="font-size:0.75rem; color:var(--orange-600);">${escapeHtml(p.ActiveIngredient || '')} (${escapeHtml(p.Code)})</div>
+      <div class="product-thumb-box" style="width:36px; height:36px;">
+        ${p.imageUrl ? `<img src="${escapeAttr(p.imageUrl)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills\\'></i>'" />` : `<i class="fa-solid fa-pills" style="color:var(--navy-900);"></i>`}
+      </div>
+      <div style="flex:1; min-width:0;">
+        <div style="font-weight:700; font-size:0.84rem; color:var(--navy-900);">${escapeHtml(p.Name)}</div>
+        <div style="font-size:0.75rem; color:var(--orange-600);">${escapeHtml(p.ActiveIngredient || '')} (${escapeHtml(p.Code)})</div>
+      </div>
     </div>
   `).join('');
 }
