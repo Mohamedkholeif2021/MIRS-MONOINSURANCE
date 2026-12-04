@@ -1,0 +1,1695 @@
+// ============================================================================
+// MIRS — MonoInsurance Refill System (Core Application Logic)
+// Default Language: English (Bilingual EN/AR) | 28-Day Month (Max 3 Months = 84d)
+// ============================================================================
+
+let patients = [];
+let queueHistory = [];
+let qrSessions = [];
+let currentFilter = 'today'; // Always opens on Due Today
+let selectedRefillDays = 28; // 28 days = 1 month (max 84 days = 3 months)
+let formDrugsList = [];
+let drugPickerTarget = { type: 'form', patientId: null };
+let drugsFuse = null;
+let supabaseClient = null;
+let currentUser = null; // { id, pharmacy_code, pharmacy_name }
+let authMode = 'login';
+let activeAlarmPatient = null;
+let pendingImportRows = [];
+let currentLang = localStorage.getItem('mirs_lang') || 'en';
+
+// ==================== 1. Bilingual Dictionary (EN Default / AR) ====================
+const I18N = {
+  en: {
+    authLoginTab: 'Sign In',
+    authRegisterTab: 'Register Pharmacy',
+    authPharmacyCode: 'Pharmacy Code *',
+    authPharmacyName: 'Pharmacy Name *',
+    authPassword: 'Password *',
+    authSubmitLogin: 'Enter System',
+    authSubmitRegister: 'Create & Enter Pharmacy',
+    logout: 'Logout',
+    navTracker: 'Due Today & Refills',
+    navAdd: 'Add / Edit Approval',
+    navQueue: 'Dispensing Queue',
+    navQrData: 'QR Data Hub',
+    navHistory: 'History (1 Yr)',
+    navData: 'Refill Files',
+    navWrite: 'Write Print',
+    navScanner: 'Grouped QR Scanner',
+    statTotal: 'Total Insurance Cases',
+    statToday: 'Due Today',
+    statUpcoming: 'Upcoming (7 Days)',
+    statOverdue: 'Overdue Refill',
+    statPolicyAlert: 'Policy Expired / Soon',
+    searchLabel: 'Quick Search (National ID / Approval # / Policy # / Name / Phone)',
+    fromDate: 'Refill From',
+    toDate: 'Refill To',
+    filterAll: 'All',
+    filterToday: '🔔 Due Today',
+    filterUpcoming: '📅 Upcoming (7d)',
+    filterOverdue: '⚠️ Overdue',
+    filterPolExpSoon: '⏳ Policy Expiring',
+    filterPolExpired: '🚫 Policy Expired',
+    filterImported: '📥 Imported',
+    filterAlarm: '⏰ Alarm',
+    filterBlocked: '⛔ Blocked',
+    btnDueToQueue: 'Send Due Today to Queue',
+    btnClearFilters: 'Reset Filters',
+    formNewTitle: 'New Insurance Approval & Refill',
+    btnResetForm: 'Clear Form',
+    policySectionTitle: 'Policy & Coverage Verification',
+    btnVerifyPolicy: 'Check Policy API',
+    lblNationalId: 'National / Iqama ID *',
+    lblPolicyNumber: 'Policy Number *',
+    lblCompany: 'Insurance Company',
+    lblPolicyStart: 'Policy Start Date',
+    lblPolicyEnd: 'Policy End Date',
+    lblPatientName: 'Patient Name',
+    lblPhone: 'Mobile Number',
+    lblApproval: 'Main Approval # (Optional)',
+    lblInvoice: 'Invoice # (Optional)',
+    lblExtraApprovals: 'Additional Approvals / Notes (Optional)',
+    btnAddApproval: 'Add Approval',
+    lblDispensingDate: 'Dispensing Date',
+    lblNextRefill: 'Next Refill Date (Auto)',
+    btnToday: 'Today',
+    lblAlarm: 'Reminder Alarm (Optional)',
+    lblRefillDuration: 'Refill Duration (28 Days / Month — Max 3 Months)',
+    month1: '1 Month (28d)',
+    month2: '2 Months (56d)',
+    month3: '3 Months Max (84d)',
+    lblAttachedDrugs: 'Attached Medications & Scanned QRs',
+    btnPickDrug: 'Pick Drug',
+    btnScanDrugs: 'Scan QR',
+    lblNotes: 'General Notes',
+    btnSaveRecord: 'Save Insurance Record',
+    btnSaveAndQueue: 'Save & Add to Queue',
+    queueTitle: 'Insurance Dispensing Queue',
+    btnQueueHistory: 'Queue History',
+    btnPrintLabels: 'Print Labels',
+    btnPrint80mm: '80mm Roll',
+    lblQueueSearch: 'Quick Add to Queue (ID / Approval # / Policy # / Name)',
+    thPatient: 'Patient & ID',
+    thPolicy: 'Approval & Policy',
+    thDrugs: 'Drugs & QRs',
+    thColor: 'Color',
+    thActions: 'Actions',
+    dataHubTitle: 'Refill Files & Data Hub',
+    dropzoneTitle: 'Drop Refill File Here or Click to Browse',
+    dropzoneSub: 'Supports Excel (.xlsx, .xls) & JSON with National ID, Approval #, Policy #, Company & Dates',
+    exportTitle: 'Export & Backup',
+    exportSub: 'Export all insurance records, refill schedules, and scanned QRs.',
+    btnExportExcel: 'Export Excel (.xlsx)',
+    btnExportJson: 'Export JSON Backup',
+    btnTemplate: 'Download Excel Template',
+    scanPromptTitle: 'Scan Session Info (Optional)',
+    scanPromptDesc: 'Optionally enter Invoice # and National ID to tag scanned QRs, or skip directly to scanning.',
+    btnSkipScan: 'Skip & Open Scanner',
+    btnStartScan: 'Start Scanning',
+    scannerSub: 'Grouped Drug & Full-QR Scanner',
+    btnReactivateCam: 'Activate Cam',
+    btnSaveSession: 'Save Session'
+  },
+  ar: {
+    authLoginTab: 'تسجيل الدخول',
+    authRegisterTab: 'تسجيل صيدلية جديدة',
+    authPharmacyCode: 'كود الصيدلية *',
+    authPharmacyName: 'اسم الصيدلية *',
+    authPassword: 'كلمة المرور *',
+    authSubmitLogin: 'دخول للنظام',
+    authSubmitRegister: 'تسجيل الصيدلية والدخول',
+    logout: 'خروج',
+    navTracker: 'مستحق اليوم والـ Refill',
+    navAdd: 'إضافة / تعديل موافقة',
+    navQueue: 'طابور الصرف',
+    navData: 'ملفات الـ Refill والبيانات',
+    navWrite: 'طباعة حرة',
+    navScanner: 'ماسح QR المجمّع',
+    statTotal: 'إجمالي حالات التأمين',
+    statToday: 'مستحق الصرف اليوم',
+    statUpcoming: 'قادم (7 أيام)',
+    statOverdue: 'متأخر عن الـ Refill',
+    statPolicyAlert: 'بوليصة منتهية / قاربت',
+    searchLabel: 'بحث سريع (الهوية / رقم الموافقة / رقم البوليصة / الاسم / الجوال)',
+    fromDate: 'من تاريخ Refill',
+    toDate: 'إلى تاريخ Refill',
+    filterAll: 'الكل',
+    filterToday: '🔔 مستحق اليوم',
+    filterUpcoming: '📅 قادم (7 أيام)',
+    filterOverdue: '⚠️ متأخر',
+    filterPolExpSoon: '⏳ بوليصة تنتهي قريباً',
+    filterPolExpired: '🚫 بوليصة منتهية',
+    filterImported: '📥 مستورد',
+    filterAlarm: '⏰ بمنبه',
+    filterBlocked: '⛔ محظور',
+    btnDueToQueue: 'تحويل مستحقي اليوم للطابور',
+    btnClearFilters: 'مسح الفلاتر',
+    formNewTitle: 'تسجيل موافقة تأمين و Refill جديدة',
+    btnResetForm: 'تفريغ النموذج',
+    policySectionTitle: 'بيانات البوليصة والتحقق',
+    btnVerifyPolicy: 'استعلام البوليصة (API)',
+    lblNationalId: 'رقم الهوية / الإقامة *',
+    lblPolicyNumber: 'رقم البوليصة *',
+    lblCompany: 'شركة التأمين',
+    lblPolicyStart: 'تاريخ بداية البوليصة',
+    lblPolicyEnd: 'تاريخ انتهاء البوليصة',
+    lblPatientName: 'اسم المريض',
+    lblPhone: 'رقم الجوال',
+    lblApproval: 'رقم الموافقة الرئيسي *',
+    lblInvoice: 'رقم الفاتورة (اختياري)',
+    lblExtraApprovals: 'موافقات إضافية / ملاحظات (اختياري)',
+    btnAddApproval: 'إضافة موافقة',
+    lblDispensingDate: 'تاريخ الصرف',
+    lblNextRefill: 'تاريخ الـ Refill القادم (تلقائي)',
+    btnToday: 'اليوم',
+    lblAlarm: 'تنبيه / منبه (اختياري)',
+    lblRefillDuration: 'مدة الـ Refill (الشهر = 28 يوم — أقصى مدة 3 شهور)',
+    month1: 'شهر (28 يوم)',
+    month2: 'شهرين (56 يوم)',
+    month3: '3 شهور كحد أقصى (84 يوم)',
+    lblAttachedDrugs: 'الأدوية والـ QRs المرفقة',
+    btnPickDrug: 'اختيار دواء',
+    btnScanDrugs: 'مسح QR',
+    lblNotes: 'ملاحظات عامة',
+    btnSaveRecord: 'حفظ حالة التأمين',
+    btnSaveAndQueue: 'حفظ وإضافة للطابور فوراً',
+    queueTitle: 'طابور استلام أدوية التأمين',
+    btnQueueHistory: 'سجل الطابور',
+    btnPrintLabels: 'طباعة ملصقات',
+    btnPrint80mm: 'رول 80mm',
+    lblQueueSearch: 'إضافة سريعة للطابور (الهوية / الموافقة / البوليصة / الاسم)',
+    thPatient: 'المريض والهوية',
+    thPolicy: 'الموافقة والبوليصة',
+    thDrugs: 'الأدوية والـ QRs',
+    thColor: 'اللون',
+    thActions: 'إجراءات',
+    dataHubTitle: 'مركز ملفات الـ Refill والبيانات',
+    dropzoneTitle: 'اسحب ملف الـ Refill هنا أو اضغط للاختيار',
+    dropzoneSub: 'يدعم Excel (.xlsx, .xls) و JSON بأعمدة الهوية والموافقة والبوليصة والشركة والتواريخ',
+    exportTitle: 'التصدير والنسخ الاحتياطي',
+    exportSub: 'تصدير جميع سجلات التأمين ومواعيد الـ Refill والـ QRs الممسوحة.',
+    btnExportExcel: 'تصدير Excel (.xlsx)',
+    btnExportJson: 'تصدير نسخة JSON',
+    btnTemplate: 'تحميل نموذج Excel جاهز',
+    scanPromptTitle: 'بيانات جلسة المسح (اختياري)',
+    scanPromptDesc: 'يمكنك إدخال رقم الفاتورة والهوية لربطها بالـ QRs الممسوحة أو التخطي للمسح مباشرة.',
+    btnSkipScan: 'تخطي وفتح الماسح',
+    btnStartScan: 'بدء المسح',
+    scannerSub: 'ماسح الأدوية والـ QR المجمّع',
+    btnReactivateCam: 'تنشيط الكاميرا',
+    btnSaveSession: 'حفظ الجلسة'
+  }
+};
+
+function applyLanguage() {
+  const dict = I18N[currentLang] || I18N.en;
+  document.documentElement.lang = currentLang;
+  document.documentElement.dir = currentLang === 'ar' ? 'rtl' : 'ltr';
+  document.getElementById('langToggleBtn').textContent = currentLang === 'ar' ? '🌐 English' : '🌐 العربية';
+
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) el.textContent = dict[key];
+  });
+}
+
+function toggleLanguage() {
+  currentLang = currentLang === 'en' ? 'ar' : 'en';
+  localStorage.setItem('mirs_lang', currentLang);
+  applyLanguage();
+  refreshAllViews();
+}
+
+// ==================== 2. Initialization & Animated Favicon ====================
+document.addEventListener('DOMContentLoaded', async () => {
+  applyLanguage();
+  startAnimatedFavicon();
+  registerServiceWorker();
+  initSupabaseClient();
+  setTodayDate('dispensingDate', true);
+  await initScannerDatabases();
+  await checkAuthSession();
+  initAlarmWatcher();
+});
+
+function startAnimatedFavicon() {
+  const link = document.getElementById('dynamicFavicon');
+  if (!link) return;
+  const canvas = document.createElement('canvas');
+  canvas.width = 32;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d');
+  let phase = 0;
+
+  setInterval(() => {
+    phase = (phase + 0.14) % (Math.PI * 2);
+    const pulse = 0.5 + 0.5 * Math.sin(phase);
+    ctx.clearRect(0, 0, 32, 32);
+
+    ctx.beginPath();
+    ctx.arc(16, 16, 14, 0, Math.PI * 2);
+    ctx.fillStyle = '#0f294a';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(16, 16, 13.5, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(249, 115, 22, ${0.55 + 0.45 * pulse})`;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(14, 8, 4, 16);
+    ctx.fillRect(8, 14, 16, 4);
+
+    ctx.beginPath();
+    ctx.arc(25, 7, 3 + pulse * 1.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#f97316';
+    ctx.fill();
+
+    link.href = canvas.toDataURL('image/png');
+  }, 120);
+}
+
+function registerServiceWorker() {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+// ==================== 3. Pharmacy Login / Register (Isolated per Pharmacy) ====================
+function initSupabaseClient() {
+  const cfg = window.MIRS_CONFIG || {};
+  if (cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && typeof supabase !== 'undefined') {
+    try {
+      supabaseClient = supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY);
+    } catch (e) {
+      supabaseClient = null;
+    }
+  }
+}
+
+function switchAuthMode(mode) {
+  authMode = mode;
+  document.getElementById('authTabLogin').classList.toggle('active', mode === 'login');
+  document.getElementById('authTabRegister').classList.toggle('active', mode === 'register');
+  document.getElementById('authPharmacyNameGroup').style.display = mode === 'register' ? 'flex' : 'none';
+  document.getElementById('authSubmitBtn').setAttribute('data-i18n', mode === 'register' ? 'authSubmitRegister' : 'authSubmitLogin');
+  document.getElementById('authStatusMsg').textContent = '';
+  applyLanguage();
+}
+
+async function checkAuthSession() {
+  const saved = localStorage.getItem('mirs_current_pharmacy');
+  if (saved) {
+    try {
+      currentUser = JSON.parse(saved);
+      if (currentUser && currentUser.pharmacy_code) {
+        enterAuthenticatedApp();
+        return;
+      }
+    } catch {}
+  }
+  document.getElementById('authOverlay').classList.remove('hidden');
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const code = document.getElementById('authPharmacyCode').value.trim().toUpperCase();
+  const password = document.getElementById('authPassword').value.trim();
+  const name = document.getElementById('authPharmacyName').value.trim() || code;
+  const msgEl = document.getElementById('authStatusMsg');
+  msgEl.textContent = '';
+
+  if (!code || !password) return;
+
+  if (supabaseClient) {
+    try {
+      if (authMode === 'register') {
+        const { data: exists } = await supabaseClient.from('mirs_pharmacies').select('id').eq('pharmacy_code', code).maybeSingle();
+        if (exists) {
+          msgEl.textContent = currentLang === 'ar' ? 'كود الصيدلية مسجل بالفعل!' : 'Pharmacy code already registered!';
+          return;
+        }
+        const { data: created, error } = await supabaseClient
+          .from('mirs_pharmacies')
+          .insert({ pharmacy_code: code, pharmacy_name: name, password_hash: password })
+          .select().single();
+        if (error) throw error;
+        currentUser = created;
+      } else {
+        const { data: found, error } = await supabaseClient
+          .from('mirs_pharmacies')
+          .select('*')
+          .eq('pharmacy_code', code)
+          .maybeSingle();
+        if (error) throw error;
+        if (!found || found.password_hash !== password) {
+          msgEl.textContent = currentLang === 'ar' ? 'كود الصيدلية أو كلمة المرور غير صحيحة' : 'Invalid Pharmacy Code or Password';
+          return;
+        }
+        currentUser = found;
+      }
+    } catch (err) {
+      msgEl.textContent = `Supabase Error: ${err.message || 'Connection failed'}`;
+      return;
+    }
+  } else {
+    // Local offline pharmacy registry
+    const localUsers = JSON.parse(localStorage.getItem('mirs_local_pharmacies') || '{}');
+    if (authMode === 'register') {
+      if (localUsers[code]) {
+        msgEl.textContent = currentLang === 'ar' ? 'كود الصيدلية مسجل بالفعل!' : 'Pharmacy code already exists!';
+        return;
+      }
+      localUsers[code] = { id: `local_${code}`, pharmacy_code: code, pharmacy_name: name, password_hash: password };
+      localStorage.setItem('mirs_local_pharmacies', JSON.stringify(localUsers));
+      currentUser = localUsers[code];
+    } else {
+      if (!localUsers[code]) {
+        // Auto-create PH1 default on first local run or reject unknown
+        if (code === 'PH1' && password === '1234') {
+          localUsers[code] = { id: 'local_PH1', pharmacy_code: 'PH1', pharmacy_name: 'MONO Insurance Pharmacy', password_hash: '1234' };
+          localStorage.setItem('mirs_local_pharmacies', JSON.stringify(localUsers));
+        } else {
+          msgEl.textContent = currentLang === 'ar' ? 'الصيدلية غير مسجلة — اضغط "تسجيل صيدلية جديدة"' : 'Pharmacy not found — use Register Pharmacy tab';
+          return;
+        }
+      }
+      if (localUsers[code].password_hash !== password) {
+        msgEl.textContent = currentLang === 'ar' ? 'كلمة المرور غير صحيحة' : 'Incorrect password';
+        return;
+      }
+      currentUser = localUsers[code];
+    }
+  }
+
+  localStorage.setItem('mirs_current_pharmacy', JSON.stringify(currentUser));
+  enterAuthenticatedApp();
+}
+
+async function enterAuthenticatedApp() {
+  document.getElementById('authOverlay').classList.add('hidden');
+  document.getElementById('pharmacyNameDisplay').textContent = `${currentUser.pharmacy_code} (${currentUser.pharmacy_name || ''})`;
+
+  const dot = document.getElementById('syncStatusDot');
+  const pill = document.getElementById('syncStatusPill');
+
+  if (supabaseClient) {
+    dot.classList.remove('local');
+    if (pill) pill.title = 'Cloud Sync Active';
+    await loadFromSupabase();
+    subscribeSupabaseRealtime();
+  } else {
+    dot.classList.add('local');
+    if (pill) pill.title = 'Local Storage';
+    patients = JSON.parse(localStorage.getItem(`mirs_patients_${currentUser.pharmacy_code}`) || '[]');
+    queueHistory = JSON.parse(localStorage.getItem(`mirs_history_${currentUser.pharmacy_code}`) || '[]');
+    qrSessions = JSON.parse(localStorage.getItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`) || '[]');
+    refreshAllViews();
+  }
+
+  applyHistoryPreset();
+  // Always open on Due Today
+  setFilter('today');
+  switchTab('patients');
+}
+
+function handleLogout() {
+  localStorage.removeItem('mirs_current_pharmacy');
+  currentUser = null;
+  patients = [];
+  queueHistory = [];
+  qrSessions = [];
+  document.getElementById('authOverlay').classList.remove('hidden');
+}
+
+// ==================== 4. Supabase & Local Persistence ====================
+async function loadFromSupabase() {
+  if (!supabaseClient || !currentUser) return;
+  const oneYearAgo = new Date(Date.now() - 365 * 86400000).toISOString();
+  const [{ data: pData }, { data: hData }, { data: qData }] = await Promise.all([
+    supabaseClient.from('mirs_patients').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }),
+    supabaseClient.from('mirs_queue_history').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false }).limit(2000),
+    supabaseClient.from('mirs_qr_sessions').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }).limit(1000)
+  ]);
+  if (Array.isArray(pData)) patients = pData.map(mapDbPatient);
+  if (Array.isArray(hData)) queueHistory = hData;
+  if (Array.isArray(qData)) {
+    qrSessions = qData.map(r => ({
+      id: r.id,
+      invoiceNumber: r.invoice_number || '',
+      nationalId: r.national_id || '',
+      items: r.items || [],
+      createdAt: r.created_at
+    }));
+  }
+  localStorage.setItem(`mirs_patients_${currentUser.pharmacy_code}`, JSON.stringify(patients));
+  localStorage.setItem(`mirs_history_${currentUser.pharmacy_code}`, JSON.stringify(queueHistory));
+  localStorage.setItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`, JSON.stringify(qrSessions));
+  refreshAllViews();
+}
+
+function subscribeSupabaseRealtime() {
+  if (!supabaseClient || !currentUser) return;
+  supabaseClient.channel(`mirs-realtime-${currentUser.id}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'mirs_patients', filter: `pharmacy_id=eq.${currentUser.id}` }, () => loadFromSupabase())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'mirs_queue_history', filter: `pharmacy_id=eq.${currentUser.id}` }, () => loadFromSupabase())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'mirs_qr_sessions', filter: `pharmacy_id=eq.${currentUser.id}` }, () => loadFromSupabase())
+    .subscribe();
+}
+
+function mapDbPatient(row) {
+  return {
+    id: row.id,
+    nationalId: row.national_id || '',
+    patientName: row.patient_name || '',
+    phoneNumber: row.phone_number || '',
+    approvalNumber: row.approval_number || '',
+    policyNumber: row.policy_number || '',
+    insuranceCompany: row.insurance_company || '',
+    policyStartDate: row.policy_start_date || '',
+    policyEndDate: row.policy_end_date || '',
+    invoiceNumber: row.invoice_number || '',
+    dispensingDate: row.dispensing_date || '',
+    refillPeriod: row.refill_period || 28,
+    nextRefillDate: row.next_refill_date || '',
+    generalNote: row.general_note || '',
+    approvalsList: row.approvals_list || [],
+    drugsList: row.drugs_list || [],
+    inQueue: !!row.in_queue,
+    queueNumber: row.queue_number || null,
+    cardColor: row.cardcolor || '#ffffff',
+    sensorReminder: row.sensor_reminder || '',
+    imported: !!row.imported,
+    isBlocked: !!row.is_blocked,
+    createdAt: row.created_at || new Date().toISOString()
+  };
+}
+
+async function persistPatient(p) {
+  if (!currentUser) return;
+  localStorage.setItem(`mirs_patients_${currentUser.pharmacy_code}`, JSON.stringify(patients));
+  if (!supabaseClient) return;
+
+  const payload = {
+    id: p.id,
+    pharmacy_id: currentUser.id,
+    national_id: p.nationalId,
+    patient_name: p.patientName,
+    phone_number: p.phoneNumber,
+    approval_number: p.approvalNumber,
+    policy_number: p.policyNumber,
+    insurance_company: p.insuranceCompany,
+    policy_start_date: p.policyStartDate || null,
+    policy_end_date: p.policyEndDate || null,
+    invoice_number: p.invoiceNumber,
+    dispensing_date: p.dispensingDate || null,
+    refill_period: Math.min(84, Number(p.refillPeriod) || 28),
+    next_refill_date: p.nextRefillDate || null,
+    general_note: p.generalNote,
+    approvals_list: p.approvalsList || [],
+    drugs_list: p.drugsList || [],
+    in_queue: !!p.inQueue,
+    queue_number: p.queueNumber || null,
+    cardcolor: p.cardColor || '#ffffff',
+    sensor_reminder: p.sensorReminder || '',
+    imported: !!p.imported,
+    is_blocked: !!p.isBlocked,
+    updated_at: new Date().toISOString()
+  };
+  await supabaseClient.from('mirs_patients').upsert(payload, { onConflict: 'id' });
+}
+
+async function removePatientFromStorage(id) {
+  patients = patients.filter(p => p.id !== id);
+  if (currentUser) localStorage.setItem(`mirs_patients_${currentUser.pharmacy_code}`, JSON.stringify(patients));
+  if (supabaseClient) await supabaseClient.from('mirs_patients').delete().eq('id', id);
+}
+
+// ==================== 5. Navigation & Modals ====================
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav-btn[data-tab]').forEach(el => el.classList.remove('active'));
+  document.getElementById(`${tabName}-tab`)?.classList.add('active');
+  document.querySelector(`.nav-btn[data-tab="${tabName}"]`)?.classList.add('active');
+  if (tabName === 'dispensed') renderQueue();
+  if (tabName === 'patients') renderPatients();
+  if (tabName === 'qrdata') renderQrDataHub();
+  if (tabName === 'history') renderHistoryTab();
+}
+
+function closeModal(id) {
+  document.getElementById(id)?.classList.remove('open');
+}
+
+function showToast(msg) {
+  const container = document.getElementById('toastContainer');
+  if (!container) return;
+  const el = document.createElement('div');
+  el.className = 'mirs-toast';
+  el.textContent = msg;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+// ==================== 6. Insurance Policy CHI Check & Compare ====================
+async function verifyInsurancePolicyAPI() {
+  const nationalId = document.getElementById('nationalId').value.trim();
+  const policyNumber = document.getElementById('policyNumber').value.trim();
+  const apiUrl = window.MIRS_CONFIG?.INSURANCE_API_URL;
+
+  if (!nationalId && !policyNumber) return showToast('Enter National ID or Policy # first');
+
+  if (!apiUrl) {
+    // Copy ID and open official CHI e-service page + open Compare/Update modal
+    if (nationalId && navigator.clipboard) {
+      navigator.clipboard.writeText(nationalId).catch(() => {});
+    }
+    window.open('https://www.chi.gov.sa/servicesdirectory/pages/eservices-checkinsurance.aspx?servicename=checkinsurance', '_blank');
+    openChiCompareModal({
+      policyNumber: document.getElementById('policyNumber').value,
+      insuranceCompany: document.getElementById('insuranceCompany').value,
+      policyStartDate: document.getElementById('policyStartDate').value,
+      policyEndDate: document.getElementById('policyEndDate').value
+    }, true);
+    showToast('📋 ID copied — CHI Portal opened! Paste result to compare/update.');
+    return;
+  }
+
+  try {
+    showToast('Checking CHI policy...');
+    const headers = { 'Content-Type': 'application/json' };
+    if (window.MIRS_CONFIG.INSURANCE_API_KEY) {
+      headers['Authorization'] = `Bearer ${window.MIRS_CONFIG.INSURANCE_API_KEY}`;
+    }
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ nationalId, policyNumber })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    openChiCompareModal(data, false);
+  } catch (err) {
+    showToast('❌ Failed to reach Policy API');
+  }
+}
+
+function openChiCompareModal(chiData, isManualFromPortal = false) {
+  const curPol = document.getElementById('policyNumber').value.trim();
+  const curComp = document.getElementById('insuranceCompany').value.trim();
+  const curStart = document.getElementById('policyStartDate').value;
+  const curEnd = document.getElementById('policyEndDate').value;
+
+  document.getElementById('chiNewPolicy').value = chiData.policyNumber || curPol || '';
+  document.getElementById('chiNewCompany').value = chiData.insuranceCompany || curComp || '';
+  document.getElementById('chiNewStart').value = chiData.policyStartDate || curStart || '';
+  document.getElementById('chiNewEnd').value = chiData.policyEndDate || curEnd || '';
+
+  const isDiff = !isManualFromPortal && (
+    (chiData.policyNumber && chiData.policyNumber !== curPol) ||
+    (chiData.insuranceCompany && chiData.insuranceCompany !== curComp) ||
+    (chiData.policyEndDate && chiData.policyEndDate !== curEnd)
+  );
+
+  document.getElementById('chiCompareBody').innerHTML = `
+    <div class="badge ${isDiff ? 'badge-orange' : 'badge-navy'}" style="margin-bottom:8px;">
+      ${isManualFromPortal
+        ? 'أدخل بيانات البوليصة من موقع مجلس الضمان الصحي (CHI) للمقارنة والتحديث:'
+        : (isDiff ? '⚠️ توجد بيانات بوليصة مختلفة عن المسجل حالياً!' : '✅ مراجعة بيانات البوليصة')}
+    </div>
+    <div style="font-size:0.8rem; color:var(--text-muted); background:var(--bg-page); padding:8px; border-radius:8px;">
+      <strong>Current:</strong> Pol: ${escapeHtml(curPol || '—')} | ${escapeHtml(curComp || '—')} | ${curStart || '—'} → ${curEnd || '—'}
+    </div>`;
+  document.getElementById('chiCompareModal').classList.add('open');
+}
+
+function applyChiPolicyUpdate() {
+  document.getElementById('policyNumber').value = document.getElementById('chiNewPolicy').value.trim();
+  document.getElementById('insuranceCompany').value = document.getElementById('chiNewCompany').value.trim();
+  document.getElementById('policyStartDate').value = document.getElementById('chiNewStart').value;
+  document.getElementById('policyEndDate').value = document.getElementById('chiNewEnd').value;
+  updatePolicyStatusPreview();
+  closeModal('chiCompareModal');
+  showToast('✅ Policy data updated from CHI');
+}
+
+function getPolicyStatus(startDate, endDate) {
+  if (!endDate) return { state: 'unknown', label: currentLang === 'ar' ? 'غير محدد' : 'Not set', badgeClass: 'badge-navy', daysLeft: null };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const end = new Date(endDate + 'T00:00:00');
+  const diffDays = Math.ceil((end - today) / (1000 * 60 * 60 * 24));
+
+  if (diffDays < 0) return { state: 'expired', label: currentLang === 'ar' ? `منتهية منذ ${Math.abs(diffDays)} يوم` : `Expired ${Math.abs(diffDays)}d ago`, badgeClass: 'badge-red', daysLeft: diffDays };
+  if (diffDays <= 15) return { state: 'expiring', label: currentLang === 'ar' ? `تنتهي خلال ${diffDays} يوم` : `Expires in ${diffDays}d`, badgeClass: 'badge-amber', daysLeft: diffDays };
+  return { state: 'active', label: currentLang === 'ar' ? `سارية (${diffDays} يوم)` : `Active (${diffDays}d left)`, badgeClass: 'badge-emerald', daysLeft: diffDays };
+}
+
+function updatePolicyStatusPreview() {
+  const start = document.getElementById('policyStartDate').value;
+  const end = document.getElementById('policyEndDate').value;
+  const st = getPolicyStatus(start, end);
+  const el = document.getElementById('policyStatusPreview');
+  el.className = `badge ${st.badgeClass}`;
+  el.textContent = st.label;
+}
+
+// ==================== 7. Add / Edit Insurance Form (28d/Month, Max 84d) ====================
+function setTodayDate(inputId, triggerRecalc) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  el.value = new Date().toISOString().split('T')[0];
+  if (triggerRecalc) calculateNextRefill();
+}
+
+function selectRefill(days) {
+  // Enforce 28-day month steps, max 3 months (84 days)
+  const clamped = Math.min(84, Math.max(28, Number(days) || 28));
+  selectedRefillDays = clamped;
+  document.querySelectorAll('.refill-box').forEach(b => b.classList.remove('active'));
+  document.querySelector(`.refill-box[data-days="${clamped}"]`)?.classList.add('active');
+  calculateNextRefill();
+}
+
+function calculateNextRefill() {
+  const disp = document.getElementById('dispensingDate').value;
+  if (!disp) return;
+  const d = new Date(disp + 'T00:00:00');
+  d.setDate(d.getDate() + Math.min(84, Number(selectedRefillDays) || 28));
+  document.getElementById('nextRefillDate').value = d.toISOString().split('T')[0];
+}
+
+function addApprovalField(num = '', note = '') {
+  const box = document.getElementById('extraApprovalsContainer');
+  const row = document.createElement('div');
+  row.className = 'form-grid extra-approval-row';
+  row.style.cssText = 'background:var(--bg-page); padding:8px; border-radius:8px; border:1px solid var(--border);';
+  row.innerHTML = `
+    <input type="text" class="form-input ltr-code extra-apr-num" placeholder="Additional Approval #" value="${escapeAttr(num)}" />
+    <div class="input-with-btn">
+      <input type="text" class="form-input bidi-text extra-apr-note" placeholder="Approval Note" value="${escapeAttr(note)}" />
+      <button type="button" class="btn btn-sm btn-danger" onclick="this.closest('.extra-approval-row').remove()">✕</button>
+    </div>`;
+  box.appendChild(row);
+}
+
+function renderFormDrugsPreview() {
+  const box = document.getElementById('formDrugsPreview');
+  if (!box) return;
+  if (formDrugsList.length === 0) {
+    box.textContent = currentLang === 'ar' ? 'لا توجد أدوية مرفقة بعد.' : 'No medications attached yet.';
+    return;
+  }
+  box.innerHTML = formDrugsList.map((d, idx) => `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; background:#fff; padding:8px 10px; border-radius:8px; border:1px solid var(--border);">
+      <div>
+        <strong style="color:var(--navy-900);">${escapeHtml(d.name)}</strong>
+        ${d.activeIngredient ? `<span class="badge badge-orange">${escapeHtml(d.activeIngredient)}</span>` : ''}
+        ${d.qrs?.length ? `<span class="badge badge-navy">${d.qrs.length} QR</span>` : ''}
+      </div>
+      <button type="button" class="btn btn-sm btn-danger" onclick="formDrugsList.splice(${idx},1); renderFormDrugsPreview();">✕</button>
+    </div>`).join('');
+}
+
+function resetPatientForm() {
+  document.getElementById('patientForm').reset();
+  document.getElementById('editingPatientId').value = '';
+  document.getElementById('extraApprovalsContainer').innerHTML = '';
+  formDrugsList = [];
+  renderFormDrugsPreview();
+  selectRefill(28);
+  setTodayDate('dispensingDate', true);
+  updatePolicyStatusPreview();
+}
+
+async function savePatientForm(e, alsoAddToQueue = false) {
+  if (e) e.preventDefault();
+  const nationalId = document.getElementById('nationalId').value.trim();
+  const approvalNumber = document.getElementById('approvalNumber').value.trim();
+  if (!nationalId) return showToast('National ID is required');
+
+  const editId = document.getElementById('editingPatientId').value;
+  const existing = editId ? patients.find(p => p.id === editId) : null;
+
+  const extraApprovals = Array.from(document.querySelectorAll('.extra-approval-row')).map(r => ({
+    approvalNumber: r.querySelector('.extra-apr-num').value.trim(),
+    note: r.querySelector('.extra-apr-note').value.trim()
+  })).filter(a => a.approvalNumber);
+
+  const nextQNum = alsoAddToQueue
+    ? (existing?.inQueue && existing?.queueNumber ? existing.queueNumber : getNextUniqueQueueNumber())
+    : (existing?.queueNumber || null);
+
+  const record = {
+    id: existing?.id || crypto.randomUUID(),
+    nationalId,
+    patientName: document.getElementById('patientName').value.trim(),
+    phoneNumber: document.getElementById('phoneNumber').value.trim(),
+    approvalNumber,
+    policyNumber: document.getElementById('policyNumber').value.trim(),
+    insuranceCompany: document.getElementById('insuranceCompany').value.trim(),
+    policyStartDate: document.getElementById('policyStartDate').value,
+    policyEndDate: document.getElementById('policyEndDate').value,
+    invoiceNumber: document.getElementById('invoiceNumber').value.trim(),
+    dispensingDate: document.getElementById('dispensingDate').value,
+    refillPeriod: Math.min(84, selectedRefillDays),
+    nextRefillDate: document.getElementById('nextRefillDate').value,
+    sensorReminder: document.getElementById('sensorReminder').value,
+    generalNote: document.getElementById('generalNote').value.trim(),
+    approvalsList: extraApprovals,
+    drugsList: [...formDrugsList],
+    inQueue: alsoAddToQueue ? true : (existing?.inQueue || false),
+    queueNumber: nextQNum,
+    cardColor: existing?.cardColor || '#ffffff',
+    imported: existing?.imported || false,
+    isBlocked: existing?.isBlocked || false,
+    createdAt: existing?.createdAt || new Date().toISOString()
+  };
+
+  if (existing) {
+    patients = patients.map(p => p.id === existing.id ? record : p);
+  } else {
+    patients.unshift(record);
+  }
+
+  await persistPatient(record);
+  showToast(alsoAddToQueue ? `✅ Saved & Added to Queue (#${record.queueNumber})` : '✅ Insurance record saved');
+  resetPatientForm();
+  refreshAllViews();
+  switchTab(alsoAddToQueue ? 'dispensed' : 'patients');
+}
+
+function editPatient(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('editingPatientId').value = p.id;
+  document.getElementById('nationalId').value = p.nationalId;
+  document.getElementById('patientName').value = p.patientName;
+  document.getElementById('phoneNumber').value = p.phoneNumber;
+  document.getElementById('approvalNumber').value = p.approvalNumber;
+  document.getElementById('policyNumber').value = p.policyNumber;
+  document.getElementById('insuranceCompany').value = p.insuranceCompany;
+  document.getElementById('policyStartDate').value = p.policyStartDate;
+  document.getElementById('policyEndDate').value = p.policyEndDate;
+  document.getElementById('invoiceNumber').value = p.invoiceNumber || '';
+  document.getElementById('dispensingDate').value = p.dispensingDate;
+  document.getElementById('nextRefillDate').value = p.nextRefillDate;
+  document.getElementById('sensorReminder').value = p.sensorReminder || '';
+  document.getElementById('generalNote').value = p.generalNote || '';
+
+  document.getElementById('extraApprovalsContainer').innerHTML = '';
+  (p.approvalsList || []).forEach(a => addApprovalField(a.approvalNumber, a.note));
+  formDrugsList = JSON.parse(JSON.stringify(p.drugsList || []));
+  renderFormDrugsPreview();
+  selectRefill(p.refillPeriod || 28);
+  updatePolicyStatusPreview();
+  switchTab('add');
+}
+
+// ==================== 8. Patients Tracker, Filters & Stats ====================
+function setFilter(f) {
+  currentFilter = f;
+  document.querySelectorAll('.filter-chip').forEach(c => c.classList.toggle('active', c.dataset.filter === f));
+  renderPatients();
+}
+
+function clearFilters() {
+  document.getElementById('searchInput').value = '';
+  document.getElementById('filterDateFrom').value = '';
+  document.getElementById('filterDateTo').value = '';
+  setFilter('all');
+}
+
+function refreshAllViews() {
+  renderPatients();
+  renderQueue();
+  renderQrDataHub();
+  renderHistoryTab();
+}
+
+function renderPatients() {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const weekLater = new Date();
+  weekLater.setDate(weekLater.getDate() + 7);
+  const weekStr = weekLater.toISOString().split('T')[0];
+
+  document.getElementById('statTotal').textContent = patients.length;
+  document.getElementById('statToday').textContent = patients.filter(p => p.nextRefillDate === todayStr && !p.isBlocked).length;
+  document.getElementById('statUpcoming').textContent = patients.filter(p => p.nextRefillDate > todayStr && p.nextRefillDate <= weekStr && !p.isBlocked).length;
+  document.getElementById('statOverdue').textContent = patients.filter(p => p.nextRefillDate && p.nextRefillDate < todayStr && !p.isBlocked).length;
+  document.getElementById('statPolicyAlert').textContent = patients.filter(p => {
+    const st = getPolicyStatus(p.policyStartDate, p.policyEndDate).state;
+    return st === 'expired' || st === 'expiring';
+  }).length;
+
+  const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+  const dFrom = document.getElementById('filterDateFrom')?.value || '';
+  const dTo = document.getElementById('filterDateTo')?.value || '';
+
+  const filtered = patients.filter(p => {
+    if (q) {
+      const hay = `${p.nationalId} ${p.patientName} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany} ${p.phoneNumber}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (dFrom && p.nextRefillDate < dFrom) return false;
+    if (dTo && p.nextRefillDate > dTo) return false;
+
+    const polState = getPolicyStatus(p.policyStartDate, p.policyEndDate).state;
+    if (currentFilter === 'today') return p.nextRefillDate === todayStr && !p.isBlocked;
+    if (currentFilter === 'upcoming') return p.nextRefillDate > todayStr && p.nextRefillDate <= weekStr && !p.isBlocked;
+    if (currentFilter === 'overdue') return p.nextRefillDate && p.nextRefillDate < todayStr && !p.isBlocked;
+    if (currentFilter === 'policy_expiring') return polState === 'expiring';
+    if (currentFilter === 'policy_expired') return polState === 'expired';
+    if (currentFilter === 'imported') return p.imported;
+    if (currentFilter === 'alarm') return !!p.sensorReminder;
+    if (currentFilter === 'blocked') return p.isBlocked;
+    return true;
+  });
+
+  const container = document.getElementById('patientsContainer');
+  if (filtered.length === 0) {
+    const emptyMsg = currentLang === 'ar' ? 'لا توجد حالات مطابقة للفلتر الحالي.' : 'No matching insurance records for current filter.';
+    container.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:36px; color:var(--text-muted);">${emptyMsg}</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(p => {
+    const pol = getPolicyStatus(p.policyStartDate, p.policyEndDate);
+    const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
+    return `
+      <div class="patient-card ${p.isBlocked ? 'is-blocked' : ''}">
+        <div class="patient-card-top">
+          <div>
+            <div style="font-weight:900; font-size:1.02rem; color:var(--navy-900);" class="bidi-text">
+              ${escapeHtml(p.patientName || 'Insurance Patient')}
+            </div>
+            <div style="font-size:0.8rem; color:var(--text-muted);">
+              ID: <span class="ltr-code">${escapeHtml(p.nationalId)}</span>
+              ${p.phoneNumber ? ` | 📱 <span class="ltr-code">${escapeHtml(p.phoneNumber)}</span>` : ''}
+            </div>
+          </div>
+          <div style="display:flex; gap:4px; flex-wrap:wrap;">
+            ${p.inQueue ? `<span class="badge badge-orange">Queue #${p.queueNumber}</span>` : ''}
+            ${p.isBlocked ? `<span class="badge badge-red">Blocked</span>` : ''}
+          </div>
+        </div>
+
+        <div class="policy-banner ${pol.state}" style="align-items:center;">
+          <div style="flex:1; min-width:0;">
+            <div>
+              ${p.approvalNumber ? `<strong>Apr:</strong> <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span> | ` : ''}
+              ${p.policyNumber ? `<strong>Pol:</strong> <span class="ltr-code">${escapeHtml(p.policyNumber)}</span>` : ''}
+            </div>
+            <div style="margin-top:4px;">
+              <span class="badge ${pol.badgeClass}">${escapeHtml(p.insuranceCompany || 'Insurance')}: ${pol.label}</span>
+            </div>
+            ${(p.policyStartDate || p.policyEndDate) ? `
+              <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">
+                Policy: <span class="ltr-code">${p.policyStartDate || '—'}</span> → <span class="ltr-code">${p.policyEndDate || '—'}</span>
+              </div>` : ''}
+          </div>
+          <div class="policy-days-circle ${pol.state}" title="Remaining Days">
+            <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
+            <small>${pol.daysLeft !== null ? 'Days' : ''}</small>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; font-size:0.82rem; background:var(--navy-50); padding:7px 10px; border-radius:8px;">
+          <span>📅 Disp: <strong class="ltr-code">${p.dispensingDate || '—'}</strong></span>
+          <span>🔄 Refill: <strong class="ltr-code" style="color:var(--orange-600);">${p.nextRefillDate || '—'}</strong> (${p.refillPeriod}d)</span>
+        </div>
+
+        ${(p.drugsList?.length) ? `
+          <div style="font-size:0.78rem; color:var(--navy-900);">
+            💊 <strong>${p.drugsList.length}</strong> items ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}
+          </div>` : ''}
+
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; padding-top:6px; border-top:1px solid var(--border);">
+          <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}')">
+            <i class="fa-solid fa-people-line"></i> Queue
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
+            <i class="fa-solid fa-qrcode"></i> QR
+          </button>
+          <button class="btn btn-sm btn-outline" onclick="editPatient('${p.id}')">Edit</button>
+          <button class="btn btn-sm btn-emerald" onclick="shareWhatsApp('${p.id}')">
+            <i class="fa-brands fa-whatsapp"></i>
+          </button>
+          <button class="btn btn-sm btn-outline" onclick="toggleBlockPatient('${p.id}')">
+            ${p.isBlocked ? 'Unblock' : 'Block'}
+          </button>
+          <button class="btn btn-sm btn-danger" onclick="deletePatient('${p.id}')">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+async function toggleBlockPatient(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  p.isBlocked = !p.isBlocked;
+  await persistPatient(p);
+  renderPatients();
+}
+
+async function deletePatient(id) {
+  if (!confirm('Delete this insurance record permanently?')) return;
+  await removePatientFromStorage(id);
+  refreshAllViews();
+  showToast('Deleted');
+}
+
+// ==================== 9. Dispensing Queue & History ====================
+function getNextUniqueQueueNumber() {
+  const todayStr = new Date().toISOString().split('T')[0];
+  const activeNums = patients.filter(x => x.inQueue && x.queueNumber).map(x => Number(x.queueNumber));
+  const todayHistoryNums = queueHistory
+    .filter(h => (h.created_at || '').startsWith(todayStr) && h.queue_number)
+    .map(h => Number(h.queue_number));
+  const used = new Set([...activeNums, ...todayHistoryNums]);
+  let candidate = Math.max(0, ...used) + 1;
+  while (used.has(candidate)) candidate++;
+  return candidate;
+}
+
+async function addToQueue(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  if (p.inQueue) return showToast(`Already in queue (#${p.queueNumber})`);
+  p.inQueue = true;
+  p.queueNumber = getNextUniqueQueueNumber();
+  await persistPatient(p);
+  refreshAllViews();
+  showToast(`✅ Added to Queue #${p.queueNumber}`);
+}
+
+async function addDueTodayToQueue() {
+  const today = new Date().toISOString().split('T')[0];
+  const due = patients.filter(p => p.nextRefillDate === today && !p.inQueue && !p.isBlocked);
+  if (due.length === 0) return showToast('No due-today records outside queue');
+  for (const p of due) {
+    p.inQueue = true;
+    p.queueNumber = getNextUniqueQueueNumber();
+    await persistPatient(p);
+  }
+  refreshAllViews();
+  showToast(`✅ Added ${due.length} due records to Queue`);
+}
+
+function renderQueue() {
+  const queued = patients.filter(p => p.inQueue).sort((a, b) => (a.queueNumber || 0) - (b.queueNumber || 0));
+  document.getElementById('navQueueCount').textContent = queued.length;
+  const lastBox = document.getElementById('lastAddedBox');
+  if (lastBox) {
+    lastBox.textContent = queued.length ? `Last Queue #: #${queued[queued.length - 1].queueNumber}` : 'Last Queue #: —';
+  }
+
+  const tbody = document.getElementById('dispensingQueueBody');
+  if (!tbody) return;
+  if (queued.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">Queue is empty</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = queued.map(p => {
+    const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
+    return `
+      <tr style="background:${p.cardColor || '#fff'};">
+        <td><span class="queue-num-pill">${p.queueNumber}</span></td>
+        <td>
+          <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">${escapeHtml(p.patientName || '—')}</div>
+          <div class="ltr-code" style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.nationalId)}</div>
+        </td>
+        <td>
+          <div>Apr: <strong class="ltr-code">${escapeHtml(p.approvalNumber)}</strong></div>
+          <div style="font-size:0.78rem;">Pol: <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span> (${escapeHtml(p.insuranceCompany || '')})</div>
+        </td>
+        <td>
+          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+            <span class="badge badge-navy">${p.drugsList?.length || 0} Drugs</span>
+            <span class="badge badge-orange">${totalQrs} QR</span>
+            <button class="btn btn-sm btn-outline" onclick="openDrugPicker('patient', '${p.id}')">+ Drug</button>
+            <button class="btn btn-sm btn-orange" onclick="openScannerForTarget('patient', '${p.id}')">📷 QR</button>
+          </div>
+        </td>
+        <td>
+          <input type="color" value="${p.cardColor || '#ffffff'}" onchange="changeQueueColor('${p.id}', this.value)" style="width:32px; height:28px; border:none; cursor:pointer;" />
+        </td>
+        <td>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm btn-emerald" onclick="openRefillCompleteModal('${p.id}')">✓ Done</button>
+            <button class="btn btn-sm btn-danger" onclick="removeFromQueue('${p.id}')">✕</button>
+          </div>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+function renderQueueSearchSuggestions() {
+  const q = (document.getElementById('dispenseSearchInput').value || '').trim().toLowerCase();
+  const box = document.getElementById('queueSearchSuggestions');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  const matches = patients.filter(p => !p.inQueue && `${p.nationalId} ${p.approvalNumber} ${p.policyNumber} ${p.patientName}`.toLowerCase().includes(q)).slice(0, 8);
+  box.innerHTML = matches.map(p => `
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border:1px solid var(--border); border-radius:6px; margin-bottom:4px; background:#fff;">
+      <span><strong>${escapeHtml(p.patientName || p.nationalId)}</strong> — Apr: ${escapeHtml(p.approvalNumber)}</span>
+      <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}'); document.getElementById('queueSearchSuggestions').innerHTML='';">+ Add</button>
+    </div>`).join('');
+}
+
+async function changeQueueColor(id, color) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  p.cardColor = color;
+  await persistPatient(p);
+  renderQueue();
+}
+
+function openRefillCompleteModal(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById('completePatientId').value = id;
+  document.getElementById('completeDispenseDate').value = new Date().toISOString().split('T')[0];
+  const validDays = [28, 56, 84].includes(Number(p.refillPeriod)) ? Number(p.refillPeriod) : 28;
+  document.getElementById('completeRefillDays').value = String(validDays);
+  recalcCompleteNextRefill();
+  document.getElementById('refillCompleteModal').classList.add('open');
+}
+
+function recalcCompleteNextRefill() {
+  const disp = document.getElementById('completeDispenseDate').value;
+  const days = Math.min(84, parseInt(document.getElementById('completeRefillDays').value, 10) || 28);
+  if (!disp) return;
+  const d = new Date(disp + 'T00:00:00');
+  d.setDate(d.getDate() + days);
+  document.getElementById('completeNextRefillDate').value = d.toISOString().split('T')[0];
+}
+
+async function confirmDispenseAndSave() {
+  const id = document.getElementById('completePatientId').value;
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+
+  await logQueueHistory(p, 'dispensed');
+  p.dispensingDate = document.getElementById('completeDispenseDate').value;
+  p.refillPeriod = Math.min(84, parseInt(document.getElementById('completeRefillDays').value, 10) || 28);
+  p.nextRefillDate = document.getElementById('completeNextRefillDate').value;
+  p.inQueue = false;
+  p.queueNumber = null;
+
+  await persistPatient(p);
+  closeModal('refillCompleteModal');
+  refreshAllViews();
+  showToast('✅ Dispensed & Next Refill Updated');
+}
+
+async function removeFromQueue(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  const msg = currentLang === 'ar'
+    ? `إزالة (${p.patientName || p.nationalId}) من طابور اليوم فقط؟\n(ملاحظة: بيانات المريض تبقى محفوظة في السجل ولن تُحذف)`
+    : `Remove (${p.patientName || p.nationalId}) from today's Queue?\n(Patient data stays safe in your records)`;
+  if (!confirm(msg)) return;
+  await logQueueHistory(p, 'removed');
+  p.inQueue = false;
+  p.queueNumber = null;
+  await persistPatient(p);
+  refreshAllViews();
+  showToast('🗑️ تم الإزالة من الطابور فقط (البيانات محفوظة)');
+}
+
+async function logQueueHistory(p, actionType) {
+  if (!currentUser) return;
+  const entry = {
+    id: crypto.randomUUID(),
+    pharmacy_id: currentUser.id,
+    patient_id: p.id,
+    queue_number: p.queueNumber,
+    national_id: p.nationalId,
+    patient_name: p.patientName,
+    phone_number: p.phoneNumber,
+    approval_number: p.approvalNumber,
+    policy_number: p.policyNumber,
+    insurance_company: p.insuranceCompany,
+    drugs_list: p.drugsList || [],
+    action_type: actionType,
+    date_formatted: new Date().toLocaleString('en-GB'),
+    created_at: new Date().toISOString()
+  };
+  queueHistory.unshift(entry);
+  localStorage.setItem(`mirs_history_${currentUser.pharmacy_code}`, JSON.stringify(queueHistory.slice(0, 300)));
+  if (supabaseClient) await supabaseClient.from('mirs_queue_history').insert(entry);
+}
+
+function openQueueHistoryModal() {
+  const body = document.getElementById('queueHistoryBody');
+  if (queueHistory.length === 0) {
+    body.innerHTML = '<p style="text-align:center; padding:24px; color:var(--text-muted);">History is empty</p>';
+  } else {
+    body.innerHTML = queueHistory.map(h => `
+      <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px;">
+        <div>
+          <span class="badge ${h.action_type === 'dispensed' ? 'badge-emerald' : 'badge-red'}">${h.action_type === 'dispensed' ? 'Dispensed' : 'Removed'}</span>
+          <strong>${escapeHtml(h.patient_name || h.national_id)}</strong> — Apr: <span class="ltr-code">${escapeHtml(h.approval_number || '—')}</span>
+          <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(h.date_formatted || '')}</div>
+        </div>
+        <button class="btn btn-sm btn-outline" onclick="addToQueue('${h.patient_id}'); closeModal('queueHistoryModal');">Restore</button>
+      </div>`).join('');
+  }
+  document.getElementById('queueHistoryModal').classList.add('open');
+}
+
+// ==================== 10. Scanner & Drug Picker Integration ====================
+function openScannerForTarget(targetType, patientId = null) {
+  let prefill = {};
+  if (targetType === 'patient' && patientId) {
+    const p = patients.find(x => x.id === patientId);
+    if (p) prefill = { patientId: p.id, nationalId: p.nationalId, invoiceNumber: p.invoiceNumber || '' };
+  } else if (targetType === 'form') {
+    prefill = {
+      nationalId: document.getElementById('nationalId').value.trim(),
+      invoiceNumber: document.getElementById('invoiceNumber').value.trim()
+    };
+  }
+  window.scannerSession.groups = [];
+  promptAndOpenScanner(targetType, prefill);
+}
+
+async function handleSaveScannedSessionToMirs(session) {
+  // Always archive into QR Data Hub (for insurance error lookup / multi-invoice per ID)
+  if (session.groups.length > 0 && currentUser) {
+    const qrRec = {
+      id: crypto.randomUUID(),
+      invoiceNumber: session.invoiceNumber || '',
+      nationalId: session.nationalId || '',
+      items: JSON.parse(JSON.stringify(session.groups)),
+      createdAt: new Date().toISOString()
+    };
+    qrSessions.unshift(qrRec);
+    localStorage.setItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`, JSON.stringify(qrSessions.slice(0, 1000)));
+    if (supabaseClient) {
+      await supabaseClient.from('mirs_qr_sessions').insert({
+        id: qrRec.id,
+        pharmacy_id: currentUser.id,
+        invoice_number: qrRec.invoiceNumber,
+        national_id: qrRec.nationalId,
+        items: qrRec.items
+      });
+    }
+  }
+
+  if (session.targetType === 'form') {
+    session.groups.forEach(g => {
+      const existing = formDrugsList.find(d => d.code === g.code);
+      if (existing) existing.qrs = [...(existing.qrs || []), ...g.qrs];
+      else formDrugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qrs: g.qrs });
+    });
+    if (session.invoiceNumber && !document.getElementById('invoiceNumber').value) document.getElementById('invoiceNumber').value = session.invoiceNumber;
+    if (session.nationalId && !document.getElementById('nationalId').value) document.getElementById('nationalId').value = session.nationalId;
+    renderFormDrugsPreview();
+    showToast('✅ Scanned items & QRs attached to form + QR Data Hub');
+  } else if (session.targetType === 'patient' && session.targetPatientId) {
+    const p = patients.find(x => x.id === session.targetPatientId);
+    if (p) {
+      p.drugsList = p.drugsList || [];
+      session.groups.forEach(g => {
+        const existing = p.drugsList.find(d => d.code === g.code);
+        if (existing) existing.qrs = [...(existing.qrs || []), ...g.qrs];
+        else p.drugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qrs: g.qrs });
+      });
+      if (session.invoiceNumber) p.invoiceNumber = session.invoiceNumber;
+      await persistPatient(p);
+      showToast('✅ Scanned QRs saved to patient + QR Data Hub');
+    }
+  } else {
+    showToast('✅ Saved to QR Data Hub');
+  }
+  refreshAllViews();
+  closeBarcodeScanner();
+}
+
+function initDrugsFuse() {
+  if (typeof Fuse !== 'undefined' && Array.isArray(window.DRUGS_DB)) {
+    drugsFuse = new Fuse(window.DRUGS_DB, { keys: ['Item Name', 'Code'], threshold: 0.3 });
+  }
+}
+
+function openDrugPicker(type, patientId = null) {
+  drugPickerTarget = { type, patientId };
+  document.getElementById('drugPickerSearch').value = '';
+  document.getElementById('drugPickerResults').innerHTML = '';
+  document.getElementById('drugPickerModal').classList.add('open');
+}
+
+function searchDrugsForPicker() {
+  const q = document.getElementById('drugPickerSearch').value.trim();
+  const box = document.getElementById('drugPickerResults');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  const results = drugsFuse ? drugsFuse.search(q).slice(0, 20).map(r => r.item) : [];
+  box.innerHTML = results.map(d => `
+    <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border:1px solid var(--border); border-radius:8px;">
+      <div><strong>${escapeHtml(d['Item Name'])}</strong> <small class="ltr-code">(${d.Code})</small></div>
+      <button class="btn btn-sm btn-orange" onclick="addPickedDrug('${d.Code}', '${escapeAttr(d['Item Name'])}')">+ Add</button>
+    </div>`).join('');
+}
+
+async function addPickedDrug(code, name) {
+  if (drugPickerTarget.type === 'form') {
+    formDrugsList.push({ code, name, activeIngredient: '', qrs: [] });
+    renderFormDrugsPreview();
+  } else if (drugPickerTarget.patientId) {
+    const p = patients.find(x => x.id === drugPickerTarget.patientId);
+    if (p) {
+      p.drugsList = p.drugsList || [];
+      p.drugsList.push({ code, name, activeIngredient: '', qrs: [] });
+      await persistPatient(p);
+      refreshAllViews();
+    }
+  }
+  showToast(`✅ Added: ${name}`);
+}
+
+// ==================== 11. Printing, WhatsApp & Data Hub ====================
+function printQueueThermal(mode) {
+  const queued = patients.filter(p => p.inQueue).sort((a, b) => (a.queueNumber || 0) - (b.queueNumber || 0));
+  if (queued.length === 0) return showToast('Queue is empty');
+  const printArea = document.getElementById('mirsPrintArea');
+  printArea.innerHTML = queued.map(p => `
+    <div class="thermal-label-card" style="width:${mode === 'epson' ? '76mm' : '100%'};">
+      <div style="display:flex; justify-content:space-between; font-weight:900; border-bottom:1px solid #000; padding-bottom:4px; margin-bottom:6px;">
+        <span>MIRS INSURANCE</span>
+        <span>#${p.queueNumber}</span>
+      </div>
+      <div><strong>Patient:</strong> ${escapeHtml(p.patientName || '—')}</div>
+      <div><strong>ID:</strong> ${escapeHtml(p.nationalId)}</div>
+      <div><strong>Approval:</strong> ${escapeHtml(p.approvalNumber)}</div>
+      <div><strong>Policy:</strong> ${escapeHtml(p.policyNumber || '—')} (${escapeHtml(p.insuranceCompany || '')})</div>
+      <div><strong>Next Refill:</strong> ${escapeHtml(p.nextRefillDate || '—')}</div>
+      ${(p.drugsList?.length) ? `<div style="margin-top:6px; border-top:1px dashed #000; padding-top:4px;"><strong>Drugs:</strong> ${p.drugsList.map(d => escapeHtml(d.name)).join(' | ')}</div>` : ''}
+    </div>`).join('');
+  window.print();
+}
+
+function openWritePrintModal() {
+  document.getElementById('writePrintModal').classList.add('open');
+}
+
+function executeWritePrint() {
+  const name = document.getElementById('writePatientName').value.trim();
+  const code = document.getElementById('writeCodeValue').value.trim();
+  const note = document.getElementById('writeNoteText').value.trim();
+  const printArea = document.getElementById('mirsPrintArea');
+  printArea.innerHTML = `
+    <div class="thermal-label-card" style="width:76mm;">
+      <div style="font-weight:900; border-bottom:1px solid #000; padding-bottom:4px; margin-bottom:6px;">MIRS — MonoInsurance</div>
+      ${name ? `<div><strong>${escapeHtml(name)}</strong></div>` : ''}
+      ${code ? `<div class="ltr-code" style="margin:4px 0;"><strong>${escapeHtml(code)}</strong></div>` : ''}
+      ${note ? `<div style="white-space:pre-wrap; margin-top:6px;">${escapeHtml(note)}</div>` : ''}
+    </div>`;
+  closeModal('writePrintModal');
+  window.print();
+}
+
+function shareWhatsApp(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  const msg = `Hello ${p.patientName || ''} 🏥\nMIRS Insurance Refill Reminder\n• Approval #: ${p.approvalNumber}\n• Policy #: ${p.policyNumber || '—'} (${p.insuranceCompany || ''})\n• Next Refill Date: ${p.nextRefillDate || '—'}`;
+  const phone = (p.phoneNumber || '').replace(/\D/g, '');
+  const intlPhone = phone.startsWith('05') ? '966' + phone.slice(1) : phone;
+  window.open(`https://api.whatsapp.com/send?${intlPhone ? `phone=${intlPhone}&` : ''}text=${encodeURIComponent(msg)}`, '_blank');
+}
+
+function handleDropImportFile(ev) {
+  ev.preventDefault();
+  document.getElementById('cssArtDropzone').classList.remove('dragover');
+  const file = ev.dataTransfer?.files?.[0];
+  if (file) processImportedFile(file);
+}
+
+function handleImportFile(e) {
+  const file = e.target.files?.[0];
+  if (file) processImportedFile(file);
+}
+
+function processImportedFile(file) {
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      let rows = [];
+      if (file.name.endsWith('.json')) {
+        rows = JSON.parse(ev.target.result);
+      } else {
+        const wb = XLSX.read(ev.target.result, { type: 'array' });
+        rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+      }
+      pendingImportRows = Array.isArray(rows) ? rows : [];
+      document.getElementById('importPreviewBox').innerHTML = `
+        <div class="badge badge-emerald" style="margin-bottom:8px;">Loaded ${pendingImportRows.length} rows from ${escapeHtml(file.name)}</div>
+        <button class="btn btn-sm btn-orange" onclick="confirmImportRows()">Confirm Import All</button>`;
+    } catch {
+      showToast('❌ Error reading file');
+    }
+  };
+  if (file.name.endsWith('.json')) reader.readAsText(file);
+  else reader.readAsArrayBuffer(file);
+}
+
+async function confirmImportRows() {
+  let added = 0;
+  for (const r of pendingImportRows) {
+    const nid = String(r['National ID'] || r['رقم الهوية'] || r.nationalId || r.national_id || '').trim();
+    const apr = String(r['Approval #'] || r['رقم الموافقة'] || r.approvalNumber || r.approval_number || '').trim();
+    if (!nid && !apr) continue;
+    const rec = {
+      id: crypto.randomUUID(),
+      nationalId: nid || '0000000000',
+      patientName: r['Patient Name'] || r['اسم المريض'] || r.patientName || '',
+      phoneNumber: String(r['Mobile'] || r['الجوال'] || r.phoneNumber || ''),
+      approvalNumber: apr || 'IMPORTED',
+      policyNumber: String(r['Policy #'] || r['رقم البوليصة'] || r.policyNumber || ''),
+      insuranceCompany: r['Company'] || r['شركة التأمين'] || r.insuranceCompany || '',
+      policyStartDate: r['Policy Start'] || r['بداية البوليصة'] || r.policyStartDate || '',
+      policyEndDate: r['Policy End'] || r['انتهاء البوليصة'] || r.policyEndDate || '',
+      dispensingDate: r['Dispense Date'] || r['تاريخ الصرف'] || r.dispensingDate || new Date().toISOString().split('T')[0],
+      refillPeriod: Math.min(84, Number(r['Refill Days'] || r['مدة الرفيل'] || r.refillPeriod || 28)),
+      nextRefillDate: r['Next Refill'] || r['تاريخ الرفيل القادم'] || r.nextRefillDate || new Date().toISOString().split('T')[0],
+      drugsList: r.drugsList || [],
+      imported: true,
+      createdAt: new Date().toISOString()
+    };
+    patients.unshift(rec);
+    await persistPatient(rec);
+    added++;
+  }
+  document.getElementById('importPreviewBox').innerHTML = '';
+  refreshAllViews();
+  showToast(`✅ Imported ${added} insurance records`);
+}
+
+function exportDataExcel() {
+  const rows = patients.map(p => ({
+    'National ID': p.nationalId,
+    'Patient Name': p.patientName,
+    'Mobile': p.phoneNumber,
+    'Approval #': p.approvalNumber,
+    'Policy #': p.policyNumber,
+    'Company': p.insuranceCompany,
+    'Policy Start': p.policyStartDate,
+    'Policy End': p.policyEndDate,
+    'Dispense Date': p.dispensingDate,
+    'Refill Days': p.refillPeriod,
+    'Next Refill': p.nextRefillDate
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'MIRS_Insurance_Refill');
+  XLSX.writeFile(wb, `MIRS_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+}
+
+function exportDataJSON() {
+  const blob = new Blob([JSON.stringify(patients, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `MIRS_Backup_${new Date().toISOString().split('T')[0]}.json`;
+  a.click();
+}
+
+function downloadRefillTemplateExcel() {
+  const sample = [{
+    'National ID': '1012345678',
+    'Patient Name': 'Ahmed Mohamed',
+    'Mobile': '0501234567',
+    'Approval #': 'APR-55021',
+    'Policy #': 'POL-99812',
+    'Company': 'Bupa Arabia',
+    'Policy Start': '2026-01-01',
+    'Policy End': '2026-12-31',
+    'Dispense Date': new Date().toISOString().split('T')[0],
+    'Refill Days': 28,
+    'Next Refill': new Date(Date.now() + 28 * 86400000).toISOString().split('T')[0]
+  }];
+  const ws = XLSX.utils.json_to_sheet(sample);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Template');
+  XLSX.writeFile(wb, 'MIRS_Refill_Template.xlsx');
+}
+
+// ==================== 12. Alarms & Notifications ====================
+function requestNotificationPermission() {
+  if ('Notification' in window) {
+    Notification.requestPermission().then(perm => {
+      showToast(perm === 'granted' ? '🔔 Notifications Enabled' : '⚠️ Notifications Blocked');
+    });
+  }
+}
+
+function initAlarmWatcher() {
+  setInterval(() => {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const nowStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const due = patients.find(p => p.sensorReminder === nowStr);
+    if (due && (!activeAlarmPatient || activeAlarmPatient.id !== due.id)) {
+      activeAlarmPatient = due;
+      triggerAlarmModal(due);
+    }
+  }, 15000);
+}
+
+function triggerAlarmModal(p) {
+  document.getElementById('alarmModalBody').innerHTML = `
+    <p><strong>Patient:</strong> ${escapeHtml(p.patientName || p.nationalId)}</p>
+    <p><strong>Approval #:</strong> <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span></p>
+    <p><strong>Policy #:</strong> <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></p>`;
+  document.getElementById('alarmModal').classList.add('open');
+  playScannerFeedback('success');
+  if (navigator.serviceWorker?.controller) {
+    navigator.serviceWorker.controller.postMessage({
+      type: 'TRIGGER_NOTIFICATION',
+      title: `MIRS Refill: ${p.patientName || p.nationalId}`,
+      body: `Approval: ${p.approvalNumber} | Policy: ${p.policyNumber || '—'}`
+    });
+  }
+}
+
+async function snoozeActiveAlarm() {
+  if (!activeAlarmPatient) return;
+  const d = new Date(Date.now() + 10 * 60000);
+  const pad = n => String(n).padStart(2, '0');
+  activeAlarmPatient.sensorReminder = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  await persistPatient(activeAlarmPatient);
+  activeAlarmPatient = null;
+  closeModal('alarmModal');
+  showToast('⏰ Snoozed 10 minutes');
+}
+
+async function dismissActiveAlarm() {
+  if (!activeAlarmPatient) return;
+  activeAlarmPatient.sensorReminder = '';
+  await persistPatient(activeAlarmPatient);
+  activeAlarmPatient = null;
+  closeModal('alarmModal');
+}
+
+
+// ==================== 13. QR Data Hub Tab (Permanent Grouped QR Archive) ====================
+function renderQrDataHub() {
+  const container = document.getElementById('qrDataHubList');
+  if (!container) return;
+  const q = (document.getElementById('qrDataSearchInput')?.value || '').trim().toLowerCase();
+
+  // Merge standalone qrSessions + patient records that have QRs
+  const allEntries = [
+    ...qrSessions.map(s => ({
+      source: 'session',
+      id: s.id,
+      invoiceNumber: s.invoiceNumber || '',
+      nationalId: s.nationalId || '',
+      approvalNumber: '',
+      policyNumber: '',
+      patientName: '',
+      items: s.items || [],
+      createdAt: s.createdAt
+    })),
+    ...patients.filter(p => (p.drugsList || []).some(d => d.qrs && d.qrs.length > 0)).map(p => ({
+      source: 'patient',
+      id: p.id,
+      invoiceNumber: p.invoiceNumber || '',
+      nationalId: p.nationalId || '',
+      approvalNumber: p.approvalNumber || '',
+      policyNumber: p.policyNumber || '',
+      patientName: p.patientName || '',
+      items: p.drugsList || [],
+      createdAt: p.createdAt
+    }))
+  ];
+
+  const filtered = allEntries.filter(e => {
+    if (!q) return true;
+    const itemText = (e.items || []).map(it =>
+      `${it.name || ''} ${it.activeIngredient || ''} ${it.code || ''} ${it.gtin || ''} ${(it.qrs || []).map(x => x.raw).join(' ')}`
+    ).join(' ');
+    const hay = `${e.invoiceNumber} ${e.nationalId} ${e.approvalNumber} ${e.policyNumber} ${e.patientName} ${itemText}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="card" style="text-align:center; padding:32px; color:var(--text-muted);">No saved QR records found.</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(entry => `
+    <div class="card" style="border-inline-start:5px solid #0284c7; margin-bottom:0;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px dashed var(--border); margin-bottom:10px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          ${entry.invoiceNumber ? `<span class="badge badge-orange">🧾 Inv: <span class="ltr-code">${escapeHtml(entry.invoiceNumber)}</span></span>` : ''}
+          ${entry.nationalId ? `<span class="badge badge-navy">🪪 ID: <span class="ltr-code">${escapeHtml(entry.nationalId)}</span></span>` : ''}
+          ${entry.patientName ? `<strong>${escapeHtml(entry.patientName)}</strong>` : ''}
+          ${entry.approvalNumber ? `<span class="badge badge-emerald">Apr: ${escapeHtml(entry.approvalNumber)}</span>` : ''}
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <span style="font-size:0.75rem; color:var(--text-muted);">${entry.createdAt ? new Date(entry.createdAt).toLocaleString('en-GB') : ''}</span>
+          ${entry.source === 'session' ? `<button class="btn btn-sm btn-danger" onclick="deleteQrSession('${entry.id}')">✕</button>` : ''}
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        ${(entry.items || []).map(it => `
+          <div style="background:var(--bg-page); border:1px solid var(--border); border-radius:10px; padding:10px;">
+            <div style="display:flex; gap:10px; align-items:center; margin-bottom:8px;">
+              <div class="product-thumb-box" style="width:46px; height:46px;">
+                ${it.imageUrl
+                  ? `<img src="${escapeAttr(it.imageUrl)}" alt="${escapeAttr(it.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+                  : `<i class="fa-solid fa-pills" style="color:var(--navy-900);"></i>`}
+              </div>
+              <div style="flex:1;">
+                <div style="font-weight:800; color:var(--navy-900);">${escapeHtml(it.name)}</div>
+                ${it.activeIngredient ? `<div style="font-size:0.78rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(it.activeIngredient)}</div>` : ''}
+              </div>
+              <span class="badge badge-orange">${(it.qrs || []).length} QR</span>
+            </div>
+            <div class="qr-lines-list">
+              ${(it.qrs || []).map(qr => `
+                <div class="qr-line-row" style="background:#fff;">
+                  <div class="qr-line-raw">${escapeHtml(qr.raw)}</div>
+                  <button class="btn btn-sm btn-primary" onclick="copyTextToClipboard('${escapeAttr(qr.raw)}')">
+                    <i class="fa-solid fa-copy"></i> Copy
+                  </button>
+                </div>`).join('')}
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+async function deleteQrSession(id) {
+  if (!confirm('تأكيد حذف جلسة الـ QR هذه؟ / Confirm delete this QR session?')) return;
+  qrSessions = qrSessions.filter(s => s.id !== id);
+  if (currentUser) localStorage.setItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`, JSON.stringify(qrSessions));
+  if (supabaseClient) await supabaseClient.from('mirs_qr_sessions').delete().eq('id', id);
+  renderQrDataHub();
+  showToast('🗑️ تم حذف جلسة الـ QR');
+}
+
+// ==================== 14. 1-Year History & Universal Search Tab ====================
+function applyHistoryPreset() {
+  const days = parseInt(document.getElementById('historyRangeSelect')?.value || '365', 10);
+  const to = new Date();
+  const from = new Date(Date.now() - (days - 1) * 86400000);
+  const fEl = document.getElementById('historyDateFrom');
+  const tEl = document.getElementById('historyDateTo');
+  if (fEl) fEl.value = from.toISOString().split('T')[0];
+  if (tEl) tEl.value = to.toISOString().split('T')[0];
+  renderHistoryTab();
+}
+
+function renderHistoryTab() {
+  const container = document.getElementById('historyTabResults');
+  if (!container) return;
+
+  const q = (document.getElementById('historySearchInput')?.value || '').trim().toLowerCase();
+  const dFrom = document.getElementById('historyDateFrom')?.value || '';
+  const dTo = document.getElementById('historyDateTo')?.value || '';
+
+  // Combine Patients + Queue History + QR Sessions for complete 1-year search
+  const records = [
+    ...patients.map(p => ({
+      kind: 'Insurance Record',
+      badge: 'badge-navy',
+      id: p.id,
+      date: (p.dispensingDate || p.createdAt || '').slice(0, 10),
+      nationalId: p.nationalId,
+      patientName: p.patientName,
+      invoiceNumber: p.invoiceNumber || '',
+      approvalNumber: p.approvalNumber || '',
+      policyNumber: p.policyNumber || '',
+      insuranceCompany: p.insuranceCompany || '',
+      drugs: p.drugsList || []
+    })),
+    ...queueHistory.map(h => ({
+      kind: h.action_type === 'dispensed' ? 'Dispensed' : 'Queue Removed',
+      badge: h.action_type === 'dispensed' ? 'badge-emerald' : 'badge-amber',
+      id: h.patient_id,
+      date: (h.created_at || '').slice(0, 10),
+      nationalId: h.national_id || '',
+      patientName: h.patient_name || '',
+      invoiceNumber: '',
+      approvalNumber: h.approval_number || '',
+      policyNumber: h.policy_number || '',
+      insuranceCompany: h.insurance_company || '',
+      drugs: h.drugs_list || []
+    })),
+    ...qrSessions.map(s => ({
+      kind: 'QR Invoice Scan',
+      badge: 'badge-orange',
+      id: s.id,
+      date: (s.createdAt || '').slice(0, 10),
+      nationalId: s.nationalId || '',
+      patientName: '',
+      invoiceNumber: s.invoiceNumber || '',
+      approvalNumber: '',
+      policyNumber: '',
+      insuranceCompany: '',
+      drugs: s.items || []
+    }))
+  ];
+
+  const filtered = records.filter(r => {
+    if (dFrom && r.date && r.date < dFrom) return false;
+    if (dTo && r.date && r.date > dTo) return false;
+    if (!q) return true;
+    const drugTxt = (r.drugs || []).map(d => `${d.name || ''} ${d.activeIngredient || ''} ${(d.qrs || []).map(x => x.raw).join(' ')}`).join(' ');
+    const hay = `${r.nationalId} ${r.patientName} ${r.invoiceNumber} ${r.approvalNumber} ${r.policyNumber} ${r.insuranceCompany} ${drugTxt}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="card" style="text-align:center; padding:32px; color:var(--text-muted);">No matching history records in this date range.</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.slice(0, 150).map(r => `
+    <div class="card" style="margin-bottom:0; border-inline-start:4px solid #7c3aed;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <span class="badge ${r.badge}">${r.kind}</span>
+          <strong>${escapeHtml(r.patientName || r.nationalId || '—')}</strong>
+          ${r.nationalId ? `<span class="badge badge-navy">ID: <span class="ltr-code">${escapeHtml(r.nationalId)}</span></span>` : ''}
+          ${r.invoiceNumber ? `<span class="badge badge-orange">Inv: <span class="ltr-code">${escapeHtml(r.invoiceNumber)}</span></span>` : ''}
+          ${r.approvalNumber ? `<span class="badge badge-emerald">Apr: <span class="ltr-code">${escapeHtml(r.approvalNumber)}</span></span>` : ''}
+          ${r.policyNumber ? `<span class="badge badge-navy">Pol: <span class="ltr-code">${escapeHtml(r.policyNumber)}</span></span>` : ''}
+        </div>
+        <span style="font-size:0.78rem; color:var(--text-muted);" class="ltr-code">${escapeHtml(r.date || '')}</span>
+      </div>
+      ${(r.drugs && r.drugs.length > 0) ? `
+        <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); display:flex; flex-direction:column; gap:6px;">
+          ${r.drugs.map(d => `
+            <div style="font-size:0.8rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+              <span>💊 <strong>${escapeHtml(d.name)}</strong> ${d.activeIngredient ? `(${escapeHtml(d.activeIngredient)})` : ''}</span>
+              ${(d.qrs && d.qrs.length) ? `<span class="badge badge-orange">${d.qrs.length} QR</span>` : ''}
+            </div>`).join('')}
+        </div>` : ''}
+    </div>`).join('');
+}

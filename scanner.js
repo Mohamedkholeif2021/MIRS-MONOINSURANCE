@@ -1,0 +1,886 @@
+// ============================================================================
+// MIRS — Triple-Engine Grouped QR / DataMatrix Scanner (V9 Pro)
+// Extracted & upgraded from offersgit.html (without offers)
+// Groups multiple QRs under the same Drug (Trade Name + Active Ingredient)
+// ============================================================================
+
+window.productsDB = [];
+window.masterProductsMap = new Map();
+window.masterBarcodeMap = new Map();
+window.customGtinMappings = JSON.parse(localStorage.getItem('mirs_custom_gtin_mappings') || '{}');
+
+// Scanner Session State
+window.scannerSession = {
+  invoiceNumber: '',
+  nationalId: '',
+  targetType: 'standalone', // 'standalone' | 'form' | 'patient'
+  targetPatientId: null,
+  groups: [] // [{ key, code, gtin, name, activeIngredient, qrs: [{ raw, exp, lot, sn, scannedAt }] }]
+};
+
+window.scannerInputMode = 'code'; // 'code' | 'search'
+let html5QrScanner = null;
+let zxingReader = null;
+let boostIntervalId = null;
+let activeVideoTrack = null;
+let isTorchOn = false;
+let currentZoom = 1.0;
+let lastScanLock = { text: '', time: 0 };
+
+// ==================== 1. Load Master Products & Drugs DB ====================
+async function initScannerDatabases() {
+  const decodeURL = (str) => atob(str.split('').reverse().join(''));
+  const url1 = decodeURL("u92cq5SMwITJSVEVTFUTwITJEVEVBREUV9ibpFWbvMHZhVGavMnZlJ3LyVGdzFWbkVGdhRGc19iclJWej1iMyATMyEDZl1WYo9WbsFmcl12Lt92YuQnblRnbvNmclNXdiVHa0l2ZucXYy9yL6MHc0RHa");
+  const url2 = decodeURL("u92cq5iMwITJSVEVTFUTwITJEVEVBREUV9ibpFWbvMHZhVGavMnZlJ3LyVGdzFWbkVGdhRGc19iclJWej1iMyATMyEDZl1WYo9WbsFmcl12Lt92YuQnblRnbvNmclNXdiVHa0l2ZucXYy9yL6MHc0RHa");
+  const url3 = decodeURL("u92cq5yMwITJSVEVTFUTwITJEVEVBREUV9ibpFWbvMHZhVGavMnZlJ3LyVGdzFWbkVGdhRGc19iclJWej1iMyATMyEDZl1WYo9WbsFmcl12Lt92YuQnblRnbvNmclNXdiVHa0l2ZucXYy9yL6MHc0RHa");
+
+  const safeFetchJson = async (url) => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return [];
+      const text = await res.text();
+      const s = text.indexOf('[');
+      const e = text.lastIndexOf(']');
+      if (s !== -1 && e !== -1 && s < e) return JSON.parse(text.slice(s, e + 1));
+      return JSON.parse(text);
+    } catch {
+      return [];
+    }
+  };
+
+  // Load local drugs.json first (fast offline)
+  const localDrugs = await safeFetchJson('drugs.json');
+  window.DRUGS_DB = Array.isArray(localDrugs) ? localDrugs : [];
+  if (typeof initDrugsFuse === 'function') initDrugsFuse();
+
+  // Load Master 1, 2, 3 in background for GTIN + Active Ingredient
+  const [m1, m2, m3] = await Promise.all([safeFetchJson(url1), safeFetchJson(url2), safeFetchJson(url3)]);
+  const combined = [...m1, ...m2, ...m3];
+
+  if (combined.length > 0) {
+    window.productsDB = combined.map(p => ({
+      Code: String(p?.Code ?? p?.code ?? '').trim(),
+      GTIN: p?.GTIN ?? p?.gtin ?? p?.Gtin ?? '',
+      Barcode: p?.Barcode ?? p?.barcode ?? '',
+      Name: p?.['Item Description English'] || p?.['Item Description'] || p?.item_description || p?.['أسم المنتج'] || '',
+      NameAr: p?.['أسم المنتج'] || '',
+      ActiveIngredient: p?.['Active Ingredient'] || p?.active_ingredient || p?.['المادة الفعالة'] || '',
+      Brand: p?.Brand || p?.brand || '',
+      imageUrl: p?.itemurl || p?.ItemURL || p?.image_url || ''
+    })).filter(p => p.Code || p.Name);
+  } else {
+    // Fallback to drugs.json mapped into productsDB
+    window.productsDB = window.DRUGS_DB.map(d => ({
+      Code: String(d.Code || '').trim(),
+      GTIN: '',
+      Barcode: '',
+      Name: d['Item Name'] || '',
+      NameAr: '',
+      ActiveIngredient: '',
+      Brand: ''
+    }));
+  }
+
+  buildMasterBarcodeIndex();
+  console.log(`✅ MIRS Scanner DB Ready: ${window.productsDB.length} products indexed.`);
+}
+
+function buildMasterBarcodeIndex() {
+  window.masterProductsMap.clear();
+  window.masterBarcodeMap.clear();
+
+  const addKey = (key, prod) => {
+    const k = String(key || '').trim();
+    if (!k) return;
+    if (!window.masterBarcodeMap.has(k)) window.masterBarcodeMap.set(k, prod);
+    const noZero = k.replace(/^0+/, '');
+    if (noZero && !window.masterBarcodeMap.has(noZero)) window.masterBarcodeMap.set(noZero, prod);
+    if (k.length === 13) window.masterBarcodeMap.set('0' + k, prod);
+    if (k.length === 14 && k.startsWith('0')) window.masterBarcodeMap.set(k.slice(1), prod);
+  };
+
+  for (const p of window.productsDB) {
+    if (p.Code) {
+      window.masterProductsMap.set(p.Code, p);
+      addKey(p.Code, p);
+    }
+    if (Array.isArray(p.GTIN)) {
+      p.GTIN.forEach(g => addKey(g, p));
+    } else if (p.GTIN) {
+      String(p.GTIN).split(/[,;\s]+/).forEach(g => addKey(g, p));
+    }
+    if (p.Barcode) addKey(p.Barcode, p);
+  }
+
+  // Apply custom user GTIN mappings
+  for (const [gtin, mapped] of Object.entries(window.customGtinMappings)) {
+    addKey(gtin, mapped);
+  }
+}
+
+// ==================== 2. GS1 DataMatrix / QR Parser ====================
+function parseBarcodeGS1(rawText) {
+  const raw = String(rawText || '').trim();
+  // Strip symbology identifiers like ]d2, ]Q3, ]C1, ]e0
+  let clean = raw.replace(/^\][A-Za-z][0-9]/, '');
+  // Normalize FNC1 / ASCII 29-31 to '|'
+  clean = clean.replace(/[\x1d\x1e\x1f]/g, '|');
+
+  let gtin = '';
+  let exp = '';
+  let lot = '';
+  let sn = '';
+
+  // 1. GS1 Digital Link URL: /01/06281102240123
+  const urlMatch = clean.match(/\/01\/(\d{14})/);
+  if (urlMatch) gtin = urlMatch[1];
+
+  // 2. Parenthesized AI format: (01)...(17)...(10)...(21)...
+  if (!gtin && clean.includes('(01)')) {
+    const m01 = clean.match(/\(01\)(\d{14})/);
+    if (m01) gtin = m01[1];
+    const m17 = clean.match(/\(17\)(\d{6})/);
+    if (m17) exp = m17[1];
+    const m10 = clean.match(/\(10\)([^\(|]+)/);
+    if (m10) lot = m10[1];
+    const m21 = clean.match(/\(21\)([^\(|]+)/);
+    if (m21) sn = m21[1];
+  }
+
+  // 3. Concatenated SFDA DataMatrix: 01 + 14 digits
+  if (!gtin && clean.startsWith('01') && /^\d{16}/.test(clean)) {
+    gtin = clean.slice(2, 16);
+    let rest = clean.slice(16).replace(/^\|+/, '');
+    // Try extracting 17 (6 digits), 10 (up to | or 21), 21
+    const expMatch = rest.match(/17(\d{6})/);
+    if (expMatch) exp = expMatch[1];
+    const parts = rest.split('|');
+    for (const part of parts) {
+      if (part.startsWith('10') && !lot) lot = part.slice(2);
+      else if (part.startsWith('21') && !sn) sn = part.slice(2);
+    }
+  }
+
+  // 4. Embedded 01(\d{14}) or raw digits
+  if (!gtin) {
+    const emb = clean.match(/01(\d{14})/);
+    if (emb) gtin = emb[1];
+    else {
+      const digits = clean.replace(/\D/g, '');
+      if (digits.length >= 8) gtin = digits;
+    }
+  }
+
+  const gtin14 = gtin.length === 13 ? '0' + gtin : gtin;
+  const gtin13 = gtin.length === 14 && gtin.startsWith('0') ? gtin.slice(1) : gtin;
+  const digitsOnly = clean.replace(/\D/g, '');
+
+  // Format YYMMDD -> YYYY-MM-DD
+  let expFormatted = exp;
+  if (exp && exp.length === 6) {
+    expFormatted = `20${exp.slice(0, 2)}-${exp.slice(2, 4)}-${exp.slice(4, 6)}`;
+  }
+
+  return { gtin, gtin14, gtin13, digitsOnly, exp: expFormatted, lot, sn, raw };
+}
+
+function findProductByCodeOrGTIN(searchCode, rawCode) {
+  const parsed = parseBarcodeGS1(rawCode || searchCode);
+  const candidates = [
+    searchCode,
+    parsed.gtin,
+    parsed.gtin14,
+    parsed.gtin13,
+    parsed.digitsOnly,
+    String(parsed.gtin || '').replace(/^0+/, '')
+  ].filter(Boolean);
+
+  for (const c of candidates) {
+    if (window.masterProductsMap.has(c)) return { product: window.masterProductsMap.get(c), parsed };
+    if (window.masterBarcodeMap.has(c)) return { product: window.masterBarcodeMap.get(c), parsed };
+  }
+  return { product: null, parsed };
+}
+
+// ==================== 3. Scanner Prompt & Open / Close ====================
+function promptAndOpenScanner(targetType = 'standalone', prefill = {}) {
+  window.scannerSession.targetType = targetType;
+  window.scannerSession.targetPatientId = prefill.patientId || null;
+
+  const invInput = document.getElementById('promptInvoiceInput');
+  const idInput = document.getElementById('promptNationalIdInput');
+  if (invInput) invInput.value = prefill.invoiceNumber || window.scannerSession.invoiceNumber || '';
+  if (idInput) idInput.value = prefill.nationalId || window.scannerSession.nationalId || '';
+
+  document.getElementById('scannerPromptModal').classList.add('open');
+}
+
+function confirmOpenScanner(skipMeta = false) {
+  if (!skipMeta) {
+    window.scannerSession.invoiceNumber = (document.getElementById('promptInvoiceInput')?.value || '').trim();
+    window.scannerSession.nationalId = (document.getElementById('promptNationalIdInput')?.value || '').trim();
+  }
+  closeModal('scannerPromptModal');
+  openBarcodeScanner();
+}
+
+function editScannerMeta() {
+  const inv = prompt('رقم الفاتورة (اختياري):', window.scannerSession.invoiceNumber || '');
+  if (inv !== null) window.scannerSession.invoiceNumber = inv.trim();
+  const nid = prompt('رقم الهوية (اختياري):', window.scannerSession.nationalId || '');
+  if (nid !== null) window.scannerSession.nationalId = nid.trim();
+  updateScannerMetaUI();
+}
+
+function updateScannerMetaUI() {
+  document.getElementById('scannerMetaInvoice').textContent = window.scannerSession.invoiceNumber || '—';
+  document.getElementById('scannerMetaId').textContent = window.scannerSession.nationalId || '—';
+}
+
+function openBarcodeScanner() {
+  const overlay = document.getElementById('scannerModalOverlay');
+  overlay.classList.add('open');
+  updateScannerMetaUI();
+
+  // Restore standalone session if empty
+  if (window.scannerSession.targetType === 'standalone' && window.scannerSession.groups.length === 0) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('mirs_scanner_groups') || '[]');
+      if (Array.isArray(saved)) window.scannerSession.groups = saved;
+    } catch {}
+  }
+
+  renderScannedGroups();
+  setTimeout(() => launchScannerCamera(), 150);
+}
+
+async function closeBarcodeScanner() {
+  await destroyScannerInstance();
+  document.getElementById('scannerModalOverlay').classList.remove('open');
+}
+
+// ==================== 4. Camera Engine (Html5Qrcode + ZXing + BarcodeDetector) ====================
+async function destroyScannerInstance() {
+  stopNativeBarcodeBoost();
+  activeVideoTrack = null;
+  isTorchOn = false;
+  currentZoom = 1.0;
+
+  if (html5QrScanner) {
+    try {
+      if (html5QrScanner.isScanning) await html5QrScanner.stop();
+    } catch {}
+    try { html5QrScanner.clear(); } catch {}
+    html5QrScanner = null;
+  }
+  const readerEl = document.getElementById('reader');
+  if (readerEl) readerEl.innerHTML = '';
+}
+
+async function launchScannerCamera() {
+  await destroyScannerInstance();
+  const statusEl = document.getElementById('scannerStatusBanner');
+
+  if (typeof Html5Qrcode === 'undefined') {
+    if (statusEl) statusEl.textContent = '⚠️ مكتبة الكاميرا غير محملة — يمكنك استخدام الإدخال اليدوي.';
+    return;
+  }
+
+  html5QrScanner = new Html5Qrcode('reader', {
+    experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+    verbose: false
+  });
+
+  const config = {
+    fps: 30,
+    qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(h * 0.85) }),
+    formatsToSupport: [
+      Html5QrcodeSupportedFormats.DATA_MATRIX,
+      Html5QrcodeSupportedFormats.QR_CODE,
+      Html5QrcodeSupportedFormats.CODE_128,
+      Html5QrcodeSupportedFormats.CODE_39,
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A,
+      Html5QrcodeSupportedFormats.UPC_E
+    ]
+  };
+
+  const onDecode = (decodedText) => handleRawScanDetection(decodedText);
+
+  let started = false;
+  try {
+    const cams = await Html5Qrcode.getCameras();
+    const rear = cams.find(c => /back|rear|environment/i.test(c.label) && !/ultra|wide|0\.5/i.test(c.label))
+      || cams.find(c => /back|rear|environment/i.test(c.label))
+      || cams[cams.length - 1];
+    if (rear) {
+      await html5QrScanner.start(rear.id, config, onDecode, () => {});
+      started = true;
+    }
+  } catch {}
+
+  if (!started) {
+    try {
+      await html5QrScanner.start({ facingMode: 'environment' }, config, onDecode, () => {});
+      started = true;
+    } catch {
+      try {
+        await html5QrScanner.start({ facingMode: 'user' }, config, onDecode, () => {});
+        started = true;
+      } catch (err) {
+        if (statusEl) statusEl.textContent = '⚠️ تعذر تشغيل الكاميرا (تأكد من الأذونات أو استخدم قارئ USB / الإدخال اليدوي).';
+      }
+    }
+  }
+
+  if (started) {
+    if (statusEl) statusEl.textContent = '✅ الكاميرا نشطة (محرك V9 الثلاثي 360° يعمل)...';
+    detectCameraCapabilities();
+    startNativeBarcodeBoost(onDecode);
+  }
+}
+
+function restartCameraStream(e) {
+  if (e) e.stopPropagation();
+  launchScannerCamera();
+}
+
+function detectCameraCapabilities() {
+  setTimeout(() => {
+    const video = document.querySelector('#reader video');
+    if (!video || !video.srcObject) return;
+    const track = video.srcObject.getVideoTracks()[0];
+    if (!track) return;
+    activeVideoTrack = track;
+
+    try {
+      track.applyConstraints({ advanced: [{ focusMode: 'continuous' }, { exposureMode: 'continuous' }] }).catch(() => {});
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      const torchBtn = document.getElementById('cameraOverlayTorch');
+      const zoomBtn = document.getElementById('cameraOverlayZoom');
+      if (torchBtn) torchBtn.style.display = caps.torch ? 'inline-block' : 'none';
+      if (zoomBtn) zoomBtn.style.display = caps.zoom ? 'inline-block' : 'none';
+    } catch {}
+  }, 400);
+}
+
+function toggleScannerTorch(e) {
+  if (e) e.stopPropagation();
+  if (!activeVideoTrack) return;
+  isTorchOn = !isTorchOn;
+  activeVideoTrack.applyConstraints({ advanced: [{ torch: isTorchOn }] }).catch(() => {});
+  const btn = document.getElementById('cameraOverlayTorch');
+  if (btn) btn.textContent = isTorchOn ? '🔦 إطفاء' : '🔦 فلاش';
+}
+
+function cycleScannerZoom(e) {
+  if (e) e.stopPropagation();
+  if (!activeVideoTrack) return;
+  const levels = [1.0, 1.5, 2.0];
+  const idx = levels.indexOf(currentZoom);
+  currentZoom = levels[(idx + 1) % levels.length];
+  activeVideoTrack.applyConstraints({ advanced: [{ zoom: currentZoom }] }).catch(() => {});
+  const btn = document.getElementById('cameraOverlayZoom');
+  if (btn) btn.textContent = `🔍 ${currentZoom.toFixed(1)}x`;
+}
+
+function handleCameraTapFocus(e, box) {
+  if (!activeVideoTrack) return;
+  try {
+    activeVideoTrack.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] })
+      .then(() => setTimeout(() => activeVideoTrack?.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}), 800))
+      .catch(() => {});
+  } catch {}
+  showToast('🎯 إعادة ضبط التركيز...');
+}
+
+// 360° Hybrid Boost Loop (BarcodeDetector + Inverted + ZXing Multi-Angle)
+function stopNativeBarcodeBoost() {
+  if (boostIntervalId) {
+    clearInterval(boostIntervalId);
+    boostIntervalId = null;
+  }
+}
+
+function startNativeBarcodeBoost(onSuccess) {
+  stopNativeBarcodeBoost();
+  const hasNative = 'BarcodeDetector' in window;
+  let detector = null;
+  if (hasNative) {
+    try {
+      detector = new BarcodeDetector({ formats: ['data_matrix', 'qr_code', 'code_128', 'ean_13'] });
+    } catch {}
+  }
+
+  if (!zxingReader && typeof ZXing !== 'undefined') {
+    try {
+      const hints = new Map();
+      hints.set(ZXing.DecodeHintType.TRY_HARDER, true);
+      zxingReader = new ZXing.MultiFormatReader();
+      zxingReader.setHints(hints);
+    } catch {}
+  }
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  let tick = 0;
+
+  boostIntervalId = setInterval(async () => {
+    const video = document.querySelector('#reader video');
+    if (!video || video.readyState < 2 || !video.videoWidth) return;
+    tick++;
+
+    // Path 1: Native BarcodeDetector
+    if (detector) {
+      try {
+        const codes = await detector.detect(video);
+        if (codes && codes.length > 0 && codes[0].rawValue) {
+          onSuccess(codes[0].rawValue);
+          return;
+        }
+      } catch {}
+    }
+
+    // Path 2: ZXing Multi-angle every 3rd tick
+    if (zxingReader && tick % 3 === 0) {
+      try {
+        const w = Math.min(video.videoWidth, 720);
+        const h = Math.floor((video.videoHeight / video.videoWidth) * w);
+        canvas.width = w;
+        canvas.height = h;
+        ctx.drawImage(video, 0, 0, w, h);
+        const lum = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
+        const bin = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(lum));
+        const res = zxingReader.decode(bin);
+        if (res && res.getText()) onSuccess(res.getText());
+      } catch {}
+    }
+  }, 60);
+}
+
+// ==================== 5. Audio & Vibration Feedback ====================
+function playScannerFeedback(type = 'success') {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      if (type === 'error') {
+        osc.type = 'sawtooth';
+        osc.frequency.value = 320;
+        gain.gain.value = 0.14;
+        osc.start();
+        osc.stop(ctx.currentTime + 0.16);
+        if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+      } else if (type === 'duplicate') {
+        osc.type = 'sine';
+        osc.frequency.value = 520;
+        gain.gain.value = 0.12;
+        osc.start();
+        osc.stop(ctx.currentTime + 0.1);
+        if (navigator.vibrate) navigator.vibrate([40, 40, 40]);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.value = 1100;
+        gain.gain.value = 0.15;
+        osc.start();
+        osc.stop(ctx.currentTime + 0.11);
+        if (navigator.vibrate) navigator.vibrate(90);
+      }
+    }
+  } catch {}
+}
+
+// ==================== 6. Grouping Logic: Same Item -> Multiple Copyable QRs ====================
+function handleRawScanDetection(rawText) {
+  const raw = String(rawText || '').trim();
+  if (!raw) return;
+
+  const now = Date.now();
+  if (lastScanLock.text === raw && now - lastScanLock.time < 1800) return;
+  lastScanLock = { text: raw, time: now };
+
+  processScannedCode(raw);
+}
+
+function processScannedCode(rawInput, directProduct = null) {
+  const { product, parsed } = directProduct
+    ? { product: directProduct, parsed: parseBarcodeGS1(rawInput) }
+    : findProductByCodeOrGTIN(rawInput, rawInput);
+
+  const rawLine = parsed.raw || rawInput;
+  const gtinKey = parsed.gtin13 || parsed.gtin14 || parsed.gtin || rawLine;
+
+  if (!product) {
+    playScannerFeedback('error');
+    addUnregisteredGroup(gtinKey, rawLine, parsed);
+    showToast('⚠️ صنف غير مسجل — يمكنك ربطه بالضغط على "ربط GTIN"');
+    return;
+  }
+
+  // Group key: prefer Code, fallback to Name+ActiveIngredient
+  const groupKey = product.Code || `${product.Name}__${product.ActiveIngredient}`;
+  let existingGroup = window.scannerSession.groups.find(g => g.key === groupKey);
+
+  if (!existingGroup) {
+    existingGroup = {
+      key: groupKey,
+      code: product.Code || gtinKey,
+      gtin: gtinKey,
+      name: product.Name || product.NameAr || 'صنف غير مسمى',
+      nameAr: product.NameAr || '',
+      activeIngredient: product.ActiveIngredient || 'غير محددة',
+      imageUrl: product.imageUrl || '',
+      qrs: []
+    };
+    window.scannerSession.groups.unshift(existingGroup);
+  } else {
+    // Move updated group to top so user sees it immediately
+    window.scannerSession.groups = [
+      existingGroup,
+      ...window.scannerSession.groups.filter(g => g.key !== groupKey)
+    ];
+  }
+
+  // Check if exact same raw QR is already recorded under this item
+  const alreadyHasExactQR = existingGroup.qrs.some(q => q.raw === rawLine);
+  if (alreadyHasExactQR) {
+    playScannerFeedback('duplicate');
+    showToast(`ℹ️ هذا الـ QR مسجل بالفعل تحت ${existingGroup.name}`);
+  } else {
+    existingGroup.qrs.unshift({
+      raw: rawLine,
+      exp: parsed.exp || '',
+      lot: parsed.lot || '',
+      sn: parsed.sn || '',
+      scannedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    });
+    playScannerFeedback('success');
+    showToast(`✅ تم إضافة QR تحت: ${existingGroup.name}`);
+  }
+
+  persistScannerGroups();
+  renderScannedGroups(groupKey);
+}
+
+function addUnregisteredGroup(gtinKey, rawLine, parsed) {
+  const groupKey = `UNREG_${gtinKey}`;
+  let grp = window.scannerSession.groups.find(g => g.key === groupKey);
+  if (!grp) {
+    grp = {
+      key: groupKey,
+      unregistered: true,
+      code: gtinKey,
+      gtin: gtinKey,
+      name: `صنف غير مسجل (${gtinKey})`,
+      activeIngredient: 'اضغط "ربط بصنف" لتحديد الاسم والمادة الفعالة',
+      qrs: []
+    };
+    window.scannerSession.groups.unshift(grp);
+  }
+  if (!grp.qrs.some(q => q.raw === rawLine)) {
+    grp.qrs.unshift({ raw: rawLine, exp: parsed.exp || '', lot: parsed.lot || '', sn: parsed.sn || '' });
+  }
+  persistScannerGroups();
+  renderScannedGroups(groupKey);
+}
+
+function persistScannerGroups() {
+  if (window.scannerSession.targetType === 'standalone') {
+    localStorage.setItem('mirs_scanner_groups', JSON.stringify(window.scannerSession.groups));
+  }
+}
+
+function renderScannedGroups(highlightKey = null) {
+  const listEl = document.getElementById('scannedItemsList');
+  if (!listEl) return;
+
+  const groups = window.scannerSession.groups;
+  const totalQrs = groups.reduce((acc, g) => acc + g.qrs.length, 0);
+  document.getElementById('scannedItemsCount').textContent = groups.length;
+  document.getElementById('scannedQrsTotalCount').textContent = totalQrs;
+
+  if (groups.length === 0) {
+    listEl.innerHTML = `
+      <div class="card" style="text-align:center; padding:36px; color:var(--text-muted);">
+        <i class="fa-solid fa-qrcode fa-3x" style="color:var(--orange-500); margin-bottom:10px;"></i>
+        <p style="font-weight:700;">لا توجد أصناف ممسوحة بعد</p>
+        <p style="font-size:0.82rem;">امسح أي باركود أو DataMatrix ليظهر اسم الصنف ومادته الفعالة وتحته جميع الـ QRs الخاصة به.</p>
+      </div>`;
+    return;
+  }
+
+  listEl.innerHTML = groups.map(grp => {
+    const isFlash = grp.key === highlightKey ? 'flash-update' : '';
+    const borderCol = grp.unregistered ? 'var(--red-600)' : 'var(--navy-900)';
+    return `
+      <div class="qr-item-group-card ${isFlash}" style="border-inline-start-color:${borderCol};">
+        <div class="qr-item-header">
+          <div style="display:flex; gap:12px; align-items:flex-start;">
+            <div class="product-thumb-box">
+              ${grp.imageUrl
+                ? `<img src="${escapeAttr(grp.imageUrl)}" alt="${escapeAttr(grp.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+                : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
+            </div>
+            <div>
+              <div class="qr-item-title bidi-text">${escapeHtml(grp.name)}</div>
+              <div class="qr-item-active bidi-text">
+                <i class="fa-solid fa-flask"></i> ${escapeHtml(grp.activeIngredient || 'N/A')}
+              </div>
+              <div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">
+                Code: <span class="ltr-code">${escapeHtml(grp.code)}</span>
+                ${grp.gtin ? ` | GTIN: <span class="ltr-code">${escapeHtml(grp.gtin)}</span>` : ''}
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="badge badge-orange">${grp.qrs.length} QR</span>
+            ${grp.unregistered ? `<button class="btn btn-sm btn-orange" onclick="openLinkGtinModal('${escapeAttr(grp.gtin)}')">🔗 ربط</button>` : ''}
+            <button class="btn btn-sm btn-outline" onclick="copyGroupQrs('${escapeAttr(grp.key)}')" title="نسخ كل QRs هذا الصنف">
+              <i class="fa-solid fa-copy"></i>
+            </button>
+            <button class="btn btn-sm btn-danger" onclick="removeScannerGroup('${escapeAttr(grp.key)}')" title="حذف الصنف">✕</button>
+          </div>
+        </div>
+
+        <div class="qr-lines-list">
+          ${grp.qrs.map((q, idx) => `
+            <div class="qr-line-row">
+              <div style="flex:1; min-width:0;">
+                <div class="qr-line-raw">${escapeHtml(q.raw)}</div>
+                ${(q.exp || q.lot || q.sn) ? `
+                  <div class="qr-meta-chips ltr-code">
+                    ${q.exp ? `<span class="badge badge-navy">EXP: ${escapeHtml(q.exp)}</span>` : ''}
+                    ${q.lot ? `<span class="badge badge-navy">LOT: ${escapeHtml(q.lot)}</span>` : ''}
+                    ${q.sn ? `<span class="badge badge-navy">SN: ${escapeHtml(q.sn)}</span>` : ''}
+                  </div>` : ''}
+              </div>
+              <div style="display:flex; gap:4px; flex-shrink:0;">
+                <button class="btn btn-sm btn-primary" onclick="copyTextToClipboard('${escapeAttr(q.raw)}')">
+                  <i class="fa-solid fa-copy"></i> نسخ
+                </button>
+                <button class="btn btn-sm btn-danger" onclick="removeSingleQr('${escapeAttr(grp.key)}', ${idx})">✕</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function removeScannerGroup(key) {
+  if (!confirm('تأكيد حذف هذا الصنف وجميع الـ QRs الخاصة به؟ / Confirm delete this item?')) return;
+  window.scannerSession.groups = window.scannerSession.groups.filter(g => g.key !== key);
+  persistScannerGroups();
+  renderScannedGroups();
+  showToast('🗑️ تم حذف الصنف');
+}
+
+function removeSingleQr(groupKey, idx) {
+  if (!confirm('تأكيد حذف سطر الـ QR هذا؟ / Confirm delete this QR line?')) return;
+  const grp = window.scannerSession.groups.find(g => g.key === groupKey);
+  if (!grp) return;
+  grp.qrs.splice(idx, 1);
+  if (grp.qrs.length === 0) {
+    window.scannerSession.groups = window.scannerSession.groups.filter(g => g.key !== groupKey);
+  }
+  persistScannerGroups();
+  renderScannedGroups();
+  showToast('🗑️ تم حذف الـ QR');
+}
+
+function copyGroupQrs(groupKey) {
+  const grp = window.scannerSession.groups.find(g => g.key === groupKey);
+  if (!grp) return;
+  copyTextToClipboard(grp.qrs.map(q => q.raw).join('\n'));
+}
+
+function copyAllScannedQrs() {
+  const lines = [];
+  window.scannerSession.groups.forEach(g => {
+    lines.push(`=== ${g.name} (${g.activeIngredient}) ===`);
+    g.qrs.forEach(q => lines.push(q.raw));
+  });
+  if (lines.length === 0) return showToast('لا توجد QRs لنسخها');
+  copyTextToClipboard(lines.join('\n'));
+}
+
+function clearAllScannerData() {
+  if (window.scannerSession.groups.length > 0 && !confirm('مسح جميع الأصناف والـ QRs الممسوحة في هذه الجلسة؟')) return;
+  window.scannerSession.groups = [];
+  persistScannerGroups();
+  renderScannedGroups();
+}
+
+// ==================== 7. Manual Input & Name Search ====================
+function toggleScannerSearchMode() {
+  window.scannerInputMode = window.scannerInputMode === 'code' ? 'search' : 'code';
+  const btn = document.getElementById('scannerSearchToggleBtn');
+  const inp = document.getElementById('scannerManualCode');
+  document.getElementById('scannerSearchSuggestions').innerHTML = '';
+  if (window.scannerInputMode === 'search') {
+    btn.classList.replace('btn-outline', 'btn-orange');
+    inp.placeholder = 'ابحث باسم الدواء أو المادة الفعالة...';
+  } else {
+    btn.classList.replace('btn-orange', 'btn-outline');
+    inp.placeholder = 'امسح بالباركود أو اكتب الكود/الـ QR يدوياً...';
+  }
+  inp.focus();
+}
+
+function handleScannerManualInput() {
+  if (window.scannerInputMode !== 'search') return;
+  const q = (document.getElementById('scannerManualCode').value || '').trim().toLowerCase();
+  const box = document.getElementById('scannerSearchSuggestions');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+
+  const matches = window.productsDB.filter(p =>
+    (p.Name && p.Name.toLowerCase().includes(q)) ||
+    (p.ActiveIngredient && p.ActiveIngredient.toLowerCase().includes(q)) ||
+    (p.Code && p.Code.includes(q))
+  ).slice(0, 12);
+
+  box.innerHTML = matches.map(p => `
+    <div style="padding:7px 10px; border:1px solid var(--border); border-radius:6px; margin-bottom:4px; cursor:pointer; background:#fff;"
+         onclick='selectScannerSearchProduct(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
+      <div style="font-weight:700; font-size:0.84rem; color:var(--navy-900);">${escapeHtml(p.Name)}</div>
+      <div style="font-size:0.75rem; color:var(--orange-600);">${escapeHtml(p.ActiveIngredient || '')} (${escapeHtml(p.Code)})</div>
+    </div>
+  `).join('');
+}
+
+function selectScannerSearchProduct(prod) {
+  document.getElementById('scannerSearchSuggestions').innerHTML = '';
+  document.getElementById('scannerManualCode').value = '';
+  processScannedCode(prod.Code || prod.Name, prod);
+}
+
+function handleScannerManualInputKey(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    processManualScannerCode();
+  }
+}
+
+function processManualScannerCode() {
+  const inp = document.getElementById('scannerManualCode');
+  const val = (inp.value || '').trim();
+  if (!val) return;
+  processScannedCode(val);
+  inp.value = '';
+}
+
+// ==================== 8. Link Unregistered GTIN Modal ====================
+function openLinkGtinModal(gtinVal) {
+  document.getElementById('inputLinkGtinValue').value = gtinVal || '';
+  document.getElementById('inputLinkItemSearchOrCode').value = '';
+  document.getElementById('gtinLinkSuggestions').innerHTML = '';
+  document.getElementById('chkNewItemEntry').checked = false;
+  document.getElementById('boxNewItemFields').style.display = 'none';
+  window._selectedLinkProduct = null;
+  document.getElementById('modalLinkGtin').classList.add('open');
+}
+
+function toggleNewGtinFields() {
+  const checked = document.getElementById('chkNewItemEntry').checked;
+  document.getElementById('boxNewItemFields').style.display = checked ? 'grid' : 'none';
+}
+
+function renderGtinLinkSuggestions() {
+  const q = (document.getElementById('inputLinkItemSearchOrCode').value || '').trim().toLowerCase();
+  const box = document.getElementById('gtinLinkSuggestions');
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  const matches = window.productsDB.filter(p =>
+    (p.Name && p.Name.toLowerCase().includes(q)) || (p.Code && p.Code.includes(q))
+  ).slice(0, 10);
+
+  box.innerHTML = matches.map(p => `
+    <div style="padding:6px 10px; border:1px solid var(--border); border-radius:6px; margin-bottom:4px; cursor:pointer;"
+         onclick='pickProductForGtinLink(${JSON.stringify(p).replace(/'/g, "&#39;")})'>
+      <strong>${escapeHtml(p.Name)}</strong> <small>(${escapeHtml(p.Code)})</small>
+      <div style="font-size:0.75rem; color:var(--orange-600);">${escapeHtml(p.ActiveIngredient || '')}</div>
+    </div>
+  `).join('');
+}
+
+function pickProductForGtinLink(prod) {
+  window._selectedLinkProduct = prod;
+  document.getElementById('inputLinkItemSearchOrCode').value = `${prod.Name} (${prod.Code})`;
+  document.getElementById('gtinLinkSuggestions').innerHTML = `<span class="badge badge-emerald">تم اختيار: ${escapeHtml(prod.Name)}</span>`;
+}
+
+function saveGtinLink() {
+  const gtin = document.getElementById('inputLinkGtinValue').value.trim();
+  if (!gtin) return showToast('لا يوجد GTIN للربط');
+
+  let prod = window._selectedLinkProduct;
+  if (document.getElementById('chkNewItemEntry').checked) {
+    const name = document.getElementById('newLinkItemNameEn').value.trim();
+    const active = document.getElementById('newLinkItemActive').value.trim();
+    const code = document.getElementById('newLinkItemCode').value.trim() || gtin;
+    if (!name) return showToast('أدخل اسم الصنف الجديد');
+    prod = { Code: code, GTIN: gtin, Name: name, NameAr: '', ActiveIngredient: active || 'غير محددة' };
+    window.productsDB.unshift(prod);
+  }
+
+  if (!prod) return showToast('اختر صنفاً أو أنشئ صنفاً جديداً');
+
+  window.customGtinMappings[gtin] = prod;
+  localStorage.setItem('mirs_custom_gtin_mappings', JSON.stringify(window.customGtinMappings));
+  buildMasterBarcodeIndex();
+
+  // Re-resolve any unregistered group matching this GTIN
+  const unregKey = `UNREG_${gtin}`;
+  const unreg = window.scannerSession.groups.find(g => g.key === unregKey);
+  if (unreg) {
+    const oldQrs = [...unreg.qrs];
+    window.scannerSession.groups = window.scannerSession.groups.filter(g => g.key !== unregKey);
+    oldQrs.reverse().forEach(q => processScannedCode(q.raw, prod));
+  }
+
+  closeModal('modalLinkGtin');
+  showToast('✅ تم ربط الـ GTIN بالصنف بنجاح');
+}
+
+// ==================== 9. Save Scan Session to Form / Patient / Standalone ====================
+function saveScannedSession() {
+  if (typeof handleSaveScannedSessionToMirs === 'function') {
+    handleSaveScannedSessionToMirs(window.scannerSession);
+  } else {
+    persistScannerGroups();
+    showToast('✅ تم حفظ جلسة المسح');
+    closeBarcodeScanner();
+  }
+}
+
+// Utilities
+function copyTextToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast('📋 تم النسخ!')).catch(() => fallbackCopy(text));
+  } else {
+    fallbackCopy(text);
+  }
+}
+
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+  showToast('📋 تم النسخ!');
+}
+
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function escapeAttr(str) {
+  return String(str ?? '').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+}

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" fill="none">
+  <defs>
+    <linearGradient id="mirsNavy" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f294a"/>
+      <stop offset="100%" stop-color="#1e3a5f"/>
+    </linearGradient>
+    <linearGradient id="mirsOrange" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb923c"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer Shield -->
+  <path d="M60 8L18 24V56C18 84.5 36.2 108.8 60 116C83.8 108.8 102 84.5 102 56V24L60 8Z" fill="url(#mirsNavy)" stroke="#f97316" stroke-width="3.5"/>
+  <!-- Inner White Card -->
+  <rect x="34" y="34" width="52" height="52" rx="12" fill="#ffffff"/>
+  <!-- QR Corner Brackets in Navy -->
+  <path d="M42 50V44C42 42.9 42.9 42 44 42H50" stroke="#0f294a" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M70 42H76C77.1 42 78 42.9 78 44V50" stroke="#0f294a" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M42 70V76C42 77.1 42.9 78 44 78H50" stroke="#0f294a" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M78 70V76C78 77.1 77.1 78 76 78H70" stroke="#0f294a" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Medical Cross / Refill Core in Orange -->
+  <rect x="56" y="47" width="8" height="26" rx="2.5" fill="url(#mirsOrange)"/>
+  <rect x="47" y="56" width="26" height="8" rx="2.5" fill="url(#mirsOrange)"/>
+  <!-- Animated Pulse Dot -->
+  <circle cx="88" cy="28" r="7" fill="#f97316" stroke="#ffffff" stroke-width="2.5">
+    <animate attributeName="r" values="6;8.5;6" dur="1.8s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values="1;0.65;1" dur="1.8s" repeatCount="indefinite"/>
+  </circle>
+</svg>

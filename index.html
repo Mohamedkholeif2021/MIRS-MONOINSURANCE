@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MIRS — MonoInsurance Refill System</title>
+  <meta name="description" content="MIRS - MonoInsurance Refill System: Insurance Refill Tracking, Dispensing Queue, and Grouped QR/DataMatrix Scanner" />
+  <meta name="theme-color" content="#0f294a" />
+  <link rel="manifest" href="manifest.json" />
+  <link id="dynamicFavicon" rel="icon" href="logo.svg" type="image/svg+xml" />
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+
+  <!-- Core Libraries -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0/dist/fuse.min.js"></script>
+
+  <link rel="stylesheet" href="styles.css" />
+  <script src="env.js"></script>
+</head>
+<body>
+
+  <!-- ==================== Pharmacy Login / Register Gate ==================== -->
+  <div id="authOverlay">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div class="auth-logo-circle">
+          <img src="logo.svg" alt="MIRS" width="50" height="50" />
+        </div>
+        <h2 style="color:var(--navy-900); font-weight:900; font-size:1.35rem; letter-spacing:0.5px;">
+          MIRS <span class="mirs-brand-badge">INSURANCE</span>
+        </h2>
+        <p style="font-size:0.78rem; color:var(--text-muted); font-weight:700;">MONOINSURANCE REFILL SYSTEM</p>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab-btn active" id="authTabLogin" onclick="switchAuthMode('login')" data-i18n="authLoginTab">Sign In</button>
+        <button type="button" class="auth-tab-btn" id="authTabRegister" onclick="switchAuthMode('register')" data-i18n="authRegisterTab">Register Pharmacy</button>
+      </div>
+
+      <form id="authForm" onsubmit="handleAuthSubmit(event)">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label class="form-label" data-i18n="authPharmacyCode">Pharmacy Code *</label>
+          <input type="text" id="authPharmacyCode" class="form-input ltr-code" required placeholder="e.g. PH1" />
+        </div>
+        <div class="form-group" id="authPharmacyNameGroup" style="margin-bottom:12px; display:none;">
+          <label class="form-label" data-i18n="authPharmacyName">Pharmacy Name *</label>
+          <input type="text" id="authPharmacyName" class="form-input bidi-text" placeholder="e.g. Al-Dawaa Branch 12" />
+        </div>
+        <div class="form-group" style="margin-bottom:16px;">
+          <label class="form-label" data-i18n="authPassword">Password *</label>
+          <input type="password" id="authPassword" class="form-input ltr-code" required placeholder="••••••" />
+        </div>
+        <button type="submit" class="btn btn-orange" style="width:100%; padding:11px; font-size:0.95rem;" id="authSubmitBtn" data-i18n="authSubmitLogin">
+          Enter System
+        </button>
+      </form>
+      <div id="authStatusMsg" style="margin-top:10px; text-align:center; font-size:0.8rem; color:var(--red-600); font-weight:700;"></div>
+    </div>
+  </div>
+
+  <!-- ==================== Top Brand Header ==================== -->
+  <header class="mirs-header">
+    <div class="mirs-header-inner">
+      <div class="mirs-brand">
+        <div class="mirs-logo-wrap">
+          <img src="logo.svg" alt="MIRS Logo" width="38" height="38" />
+        </div>
+        <div class="mirs-brand-text">
+          <h1>
+            MIRS
+            <span class="mirs-brand-badge">INSURANCE</span>
+          </h1>
+          <p>MONOINSURANCE REFILL SYSTEM</p>
+        </div>
+      </div>
+
+      <div class="mirs-header-actions">
+        <div class="pulse-only-pill" id="syncStatusPill" title="Sync Status">
+          <span class="status-dot pulsing local" id="syncStatusDot"></span>
+        </div>
+        <div class="status-pill" id="pharmacyBadge">
+          <i class="fa-solid fa-hospital-user"></i>
+          <span id="pharmacyNameDisplay">PH1</span>
+        </div>
+        <button class="btn btn-sm btn-outline" style="background: rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.28);" onclick="toggleLanguage()" id="langToggleBtn">
+          🌐 العربية
+        </button>
+        <button class="btn btn-sm btn-outline" style="background: rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.25);" onclick="requestNotificationPermission()" title="Notifications">
+          <i class="fa-solid fa-bell"></i>
+        </button>
+        <button class="btn btn-sm btn-danger" onclick="handleLogout()" title="Logout">
+          <i class="fa-solid fa-right-from-bracket"></i> <span data-i18n="logout">Logout</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== Navigation Bar (Color-Coded Tabs) ==================== -->
+  <nav class="mirs-nav">
+    <div class="mirs-nav-inner">
+      <button class="nav-btn active" data-tab="patients" onclick="switchTab('patients')">
+        <i class="fa-solid fa-shield-heart"></i> <span data-i18n="navTracker">Due Today &amp; Refills</span>
+      </button>
+      <button class="nav-btn" data-tab="add" onclick="switchTab('add')">
+        <i class="fa-solid fa-file-circle-plus"></i> <span data-i18n="navAdd">Add / Edit Approval</span>
+      </button>
+      <button class="nav-btn" data-tab="dispensed" onclick="switchTab('dispensed')">
+        <i class="fa-solid fa-people-line"></i> <span data-i18n="navQueue">Dispensing Queue</span>
+        <span class="nav-count-badge" id="navQueueCount">0</span>
+      </button>
+      <button class="nav-btn" data-tab="qrdata" onclick="switchTab('qrdata')">
+        <i class="fa-solid fa-boxes-stacked"></i> <span data-i18n="navQrData">QR Data Hub</span>
+      </button>
+      <button class="nav-btn" data-tab="history" onclick="switchTab('history')">
+        <i class="fa-solid fa-clock-rotate-left"></i> <span data-i18n="navHistory">History (1 Yr)</span>
+      </button>
+      <button class="nav-btn" data-tab="data" onclick="switchTab('data')">
+        <i class="fa-solid fa-file-excel"></i> <span data-i18n="navData">Refill Files</span>
+      </button>
+      <button class="nav-btn nav-write-btn" onclick="openWritePrintModal()">
+        <i class="fa-solid fa-print"></i> <span data-i18n="navWrite">Write Print</span>
+      </button>
+      <button class="nav-btn nav-scanner-cta" onclick="promptAndOpenScanner()">
+        <i class="fa-solid fa-qrcode"></i> <span data-i18n="navScanner">Grouped QR Scanner</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ==================== Main Content ==================== -->
+  <main class="mirs-main">
+
+    <!-- TAB 1: Due Today & Refill Tracker (Default Open on Due Today) -->
+    <section id="patients-tab" class="tab-content active">
+      <div class="stats-grid" id="statsGrid">
+        <div class="stat-card stat-navy" onclick="setFilter('all')">
+          <div>
+            <div class="stat-value" id="statTotal">0</div>
+            <div class="stat-label" data-i18n="statTotal">Total Insurance Cases</div>
+          </div>
+          <i class="fa-solid fa-users fa-xl" style="color: var(--navy-900);"></i>
+        </div>
+        <div class="stat-card stat-today-green" onclick="setFilter('today')">
+          <div>
+            <div class="stat-value" id="statToday">0</div>
+            <div class="stat-label" data-i18n="statToday">Due Today</div>
+          </div>
+          <i class="fa-solid fa-calendar-check fa-xl" style="color: #059669;"></i>
+        </div>
+        <div class="stat-card stat-upcoming" onclick="setFilter('upcoming')">
+          <div>
+            <div class="stat-value" id="statUpcoming">0</div>
+            <div class="stat-label" data-i18n="statUpcoming">Upcoming (7 Days)</div>
+          </div>
+          <i class="fa-solid fa-clock fa-xl" style="color: #d97706;"></i>
+        </div>
+        <div class="stat-card stat-overdue" onclick="setFilter('overdue')">
+          <div>
+            <div class="stat-value" id="statOverdue">0</div>
+            <div class="stat-label" data-i18n="statOverdue">Overdue Refill</div>
+          </div>
+          <i class="fa-solid fa-triangle-exclamation fa-xl" style="color: #ea580c;"></i>
+        </div>
+        <div class="stat-card stat-policy-red" onclick="setFilter('policy_expired')">
+          <div>
+            <div class="stat-value" id="statPolicyAlert">0</div>
+            <div class="stat-label" data-i18n="statPolicyAlert">Policy Expired / Soon</div>
+          </div>
+          <i class="fa-solid fa-id-card-clip fa-xl" style="color: #dc2626;"></i>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="form-grid" style="align-items: end;">
+          <div class="form-group" style="grid-column: span 2;">
+            <label class="form-label" data-i18n="searchLabel">Quick Search (National ID / Approval # / Policy # / Name / Phone)</label>
+            <input type="text" id="searchInput" class="form-input bidi-text" placeholder="Search by ID, Approval #, Policy #, or Patient Name..." oninput="renderPatients()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="fromDate">Refill From</label>
+            <input type="date" id="filterDateFrom" class="form-input" onchange="renderPatients()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="toDate">Refill To</label>
+            <input type="date" id="filterDateTo" class="form-input" onchange="renderPatients()" />
+          </div>
+        </div>
+
+        <div class="filter-chips" id="filterChips">
+          <button class="filter-chip" data-filter="all" onclick="setFilter('all')" data-i18n="filterAll">All</button>
+          <button class="filter-chip active" data-filter="today" onclick="setFilter('today')" data-i18n="filterToday">🔔 Due Today</button>
+          <button class="filter-chip" data-filter="upcoming" onclick="setFilter('upcoming')" data-i18n="filterUpcoming">📅 Upcoming (7d)</button>
+          <button class="filter-chip" data-filter="overdue" onclick="setFilter('overdue')" data-i18n="filterOverdue">⚠️ Overdue</button>
+          <button class="filter-chip" data-filter="policy_expiring" onclick="setFilter('policy_expiring')" data-i18n="filterPolExpSoon">⏳ Policy Expiring</button>
+          <button class="filter-chip" data-filter="policy_expired" onclick="setFilter('policy_expired')" data-i18n="filterPolExpired">🚫 Policy Expired</button>
+          <button class="filter-chip" data-filter="imported" onclick="setFilter('imported')" data-i18n="filterImported">📥 Imported</button>
+          <button class="filter-chip" data-filter="alarm" onclick="setFilter('alarm')" data-i18n="filterAlarm">⏰ Alarm</button>
+          <button class="filter-chip" data-filter="blocked" onclick="setFilter('blocked')" data-i18n="filterBlocked">⛔ Blocked</button>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+          <button class="btn btn-sm btn-orange" onclick="addDueTodayToQueue()">
+            <i class="fa-solid fa-forward"></i> <span data-i18n="btnDueToQueue">Send Due Today to Queue</span>
+          </button>
+          <button class="btn btn-sm btn-outline" onclick="clearFilters()">
+            <i class="fa-solid fa-rotate-left"></i> <span data-i18n="btnClearFilters">Reset Filters</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="patients-grid" id="patientsContainer"></div>
+    </section>
+
+    <!-- TAB 2: Add / Edit Insurance Approval & Policy -->
+    <section id="add-tab" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <i class="fa-solid fa-file-shield" style="color: #0d9488;"></i>
+            <span id="formModeTitle" data-i18n="formNewTitle">New Insurance Approval &amp; Refill</span>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="resetPatientForm()">
+            <i class="fa-solid fa-eraser"></i> <span data-i18n="btnResetForm">Clear Form</span>
+          </button>
+        </div>
+
+        <form id="patientForm" onsubmit="savePatientForm(event)">
+          <input type="hidden" id="editingPatientId" value="" />
+
+          <!-- Policy Box -->
+          <div style="background: var(--navy-50); border: 1.5px solid var(--navy-100); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+              <strong style="color: var(--navy-900); font-size:0.95rem;">
+                <i class="fa-solid fa-building-shield" style="color: var(--orange-500);"></i>
+                <span data-i18n="policySectionTitle">Policy &amp; Coverage Verification</span>
+              </strong>
+              <button type="button" class="btn btn-sm btn-orange" onclick="verifyInsurancePolicyAPI()">
+                <i class="fa-solid fa-satellite-dish"></i> <span data-i18n="btnVerifyPolicy">Check Policy API</span>
+              </button>
+            </div>
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label" data-i18n="lblNationalId">National / Iqama ID *</label>
+                <input type="text" id="nationalId" class="form-input ltr-code" required maxlength="15" placeholder="10xxxxxxxx" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" data-i18n="lblPolicyNumber">Policy Number *</label>
+                <input type="text" id="policyNumber" class="form-input ltr-code" placeholder="e.g. POL-2026-88412" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" data-i18n="lblCompany">Insurance Company</label>
+                <input type="text" id="insuranceCompany" class="form-input bidi-text" list="insuranceCompaniesList" placeholder="Bupa / Tawuniya / MedGulf..." />
+                <datalist id="insuranceCompaniesList">
+                  <option value="Bupa Arabia (بوبا العربية)"></option>
+                  <option value="Tawuniya (التعاونية)"></option>
+                  <option value="MedGulf (المتوسط والخليج - ميدغلف)"></option>
+                  <option value="Al Rajhi Takaful (تكافل الراجحي)"></option>
+                  <option value="GIG (مجموعة الخليج للتأمين)"></option>
+                  <option value="Walaa (ولاء للتأمين)"></option>
+                  <option value="Malath (ملاذ للتأمين)"></option>
+                  <option value="Al-Etihad (الاتحاد للتأمين)"></option>
+                  <option value="Wataniya (الوطنية للتأمين)"></option>
+                  <option value="Arabian Shield (الدرع العربي)"></option>
+                  <option value="Alinma Tokio Marine (الإنماء طوكيو مارين)"></option>
+                  <option value="Salama (سلامة للتأمين)"></option>
+                  <option value="Gulf Union Al Ahlia (اتحاد الخليج الأهلية)"></option>
+                  <option value="ACIG (أسيج للتأمين)"></option>
+                  <option value="Buruj (بروج للتأمين)"></option>
+                  <option value="Al-Sagr (الصقر للتأمين)"></option>
+                  <option value="LIVA (ليفا للتأمين)"></option>
+                  <option value="Mutakamela (متكاملة للتأمين)"></option>
+                  <option value="Chubb Arabia (تشب العربية)"></option>
+                  <option value="GlobeMed (غلوب ميد)"></option>
+                </datalist>
+              </div>
+              <div class="form-group">
+                <label class="form-label" data-i18n="lblPolicyStart">Policy Start Date</label>
+                <input type="date" id="policyStartDate" class="form-input" onchange="updatePolicyStatusPreview()" />
+              </div>
+              <div class="form-group">
+                <label class="form-label" data-i18n="lblPolicyEnd">Policy End Date</label>
+                <input type="date" id="policyEndDate" class="form-input" onchange="updatePolicyStatusPreview()" />
+              </div>
+              <div class="form-group" style="justify-content:end;">
+                <div id="policyStatusPreview" class="badge badge-navy" style="padding:10px 12px; justify-content:center;">
+                  Enter policy dates or check API
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Patient & Approval Info -->
+          <div class="form-grid" style="margin-bottom: 16px;">
+            <div class="form-group">
+              <label class="form-label" data-i18n="lblPatientName">Patient Name</label>
+              <input type="text" id="patientName" class="form-input bidi-text" placeholder="Full Patient Name" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" data-i18n="lblPhone">Mobile Number</label>
+              <input type="tel" id="phoneNumber" class="form-input ltr-code" maxlength="15" placeholder="05xxxxxxxx" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" data-i18n="lblApproval">Main Approval # (Optional)</label>
+              <input type="text" id="approvalNumber" class="form-input ltr-code" placeholder="e.g. APR-994021 (Optional)" />
+            </div>
+            <div class="form-group">
+              <label class="form-label" data-i18n="lblInvoice">Invoice # (Optional)</label>
+              <input type="text" id="invoiceNumber" class="form-input ltr-code" placeholder="INV-..." />
+            </div>
+          </div>
+
+          <!-- Extra Approvals -->
+          <div style="margin-bottom: 16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <label class="form-label" data-i18n="lblExtraApprovals">Additional Approvals / Notes (Optional)</label>
+              <button type="button" class="btn btn-sm btn-outline" onclick="addApprovalField()">
+                <i class="fa-solid fa-plus"></i> <span data-i18n="btnAddApproval">Add Approval</span>
+              </button>
+            </div>
+            <div id="extraApprovalsContainer" style="display:flex; flex-direction:column; gap:8px;"></div>
+          </div>
+
+          <!-- Dates & Refill Duration (28 days/month, Max 3 Months = 84 days) -->
+          <div class="form-grid" style="margin-bottom: 16px;">
+            <div class="form-group">
+              <label class="form-label">
+                <span data-i18n="lblDispensingDate">Dispensing Date</span>
+                <button type="button" class="btn btn-sm btn-outline" style="padding:2px 8px;" onclick="setTodayDate('dispensingDate', true)" data-i18n="btnToday">Today</button>
+              </label>
+              <input type="date" id="dispensingDate" class="form-input" onchange="calculateNextRefill()" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">
+                <span data-i18n="lblNextRefill">Next Refill Date (Auto)</span>
+                <button type="button" class="btn btn-sm btn-outline" style="padding:2px 8px;" onclick="setTodayDate('nextRefillDate', false)" data-i18n="btnToday">Today</button>
+              </label>
+              <input type="date" id="nextRefillDate" class="form-input" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" data-i18n="lblAlarm">Reminder Alarm (Optional)</label>
+              <input type="datetime-local" id="sensorReminder" class="form-input" />
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 16px;">
+            <label class="form-label" data-i18n="lblRefillDuration">Refill Duration (28 Days / Month — Max 3 Months)</label>
+            <div class="refill-selector">
+              <div class="refill-box active" data-days="28" onclick="selectRefill(28)">
+                <div class="duration">28</div>
+                <div class="label" data-i18n="month1">1 Month (28d)</div>
+              </div>
+              <div class="refill-box" data-days="56" onclick="selectRefill(56)">
+                <div class="duration">56</div>
+                <div class="label" data-i18n="month2">2 Months (56d)</div>
+              </div>
+              <div class="refill-box" data-days="84" onclick="selectRefill(84)">
+                <div class="duration">84</div>
+                <div class="label" data-i18n="month3">3 Months Max (84d)</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Attached Drugs & Scanned QRs -->
+          <div style="background: var(--orange-50); border: 1.5px solid var(--orange-100); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <strong style="color: var(--navy-900);">
+                <i class="fa-solid fa-pills" style="color: var(--orange-500);"></i>
+                <span data-i18n="lblAttachedDrugs">Attached Medications &amp; Scanned QRs</span>
+              </strong>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-sm btn-primary" onclick="openDrugPicker('form')">
+                  <i class="fa-solid fa-magnifying-glass-plus"></i> <span data-i18n="btnPickDrug">Pick Drug</span>
+                </button>
+                <button type="button" class="btn btn-sm btn-orange" onclick="openScannerForTarget('form')">
+                  <i class="fa-solid fa-qrcode"></i> <span data-i18n="btnScanDrugs">Scan QR</span>
+                </button>
+              </div>
+            </div>
+            <div id="formDrugsPreview" style="display:flex; flex-direction:column; gap:6px; font-size:0.84rem; color:var(--text-muted);">
+              No medications attached yet.
+            </div>
+          </div>
+
+          <div class="form-group" style="margin-bottom: 16px;">
+            <label class="form-label" data-i18n="lblNotes">General Notes</label>
+            <textarea id="generalNote" class="form-textarea bidi-text" rows="2" placeholder="Pharmacist notes..."></textarea>
+          </div>
+
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary" style="flex:1; min-width:200px;">
+              <i class="fa-solid fa-floppy-disk"></i> <span data-i18n="btnSaveRecord">Save Insurance Record</span>
+            </button>
+            <button type="button" class="btn btn-orange" onclick="savePatientForm(event, true)">
+              <i class="fa-solid fa-people-line"></i> <span data-i18n="btnSaveAndQueue">Save &amp; Add to Queue</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 3: Dispensing Queue -->
+    <section id="dispensed-tab" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <i class="fa-solid fa-people-line" style="color: var(--orange-500);"></i>
+            <span data-i18n="queueTitle">Insurance Dispensing Queue</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-sm btn-outline" onclick="openQueueHistoryModal()">
+              <i class="fa-solid fa-clock-rotate-left"></i> <span data-i18n="btnQueueHistory">Queue History</span>
+            </button>
+            <button class="btn btn-sm btn-primary" onclick="printQueueThermal('label')">
+              <i class="fa-solid fa-print"></i> <span data-i18n="btnPrintLabels">Print Labels</span>
+            </button>
+            <button class="btn btn-sm btn-orange" onclick="printQueueThermal('epson')">
+              <i class="fa-solid fa-receipt"></i> <span data-i18n="btnPrint80mm">80mm Roll</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:14px; align-items:end;">
+          <div class="form-group" style="grid-column: span 2;">
+            <label class="form-label" data-i18n="lblQueueSearch">Quick Add to Queue (ID / Approval # / Policy # / Name)</label>
+            <input type="text" id="dispenseSearchInput" class="form-input bidi-text" placeholder="Search to add to queue..." oninput="renderQueueSearchSuggestions()" />
+            <div id="queueSearchSuggestions" style="margin-top:6px;"></div>
+          </div>
+          <div class="form-group">
+            <div id="lastAddedBox" class="badge badge-orange" style="padding:11px 14px; font-size:0.9rem; justify-content:center;">
+              Last Queue #: —
+            </div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="mirs-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th data-i18n="thPatient">Patient &amp; ID</th>
+                <th data-i18n="thPolicy">Approval &amp; Policy</th>
+                <th data-i18n="thDrugs">Drugs &amp; QRs</th>
+                <th data-i18n="thColor">Color</th>
+                <th data-i18n="thActions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="dispensingQueueBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Data Hub (CSS Art File Upload & Export) -->
+    <section id="data-tab" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <i class="fa-solid fa-database" style="color: #4f46e5;"></i>
+            <span data-i18n="dataHubTitle">Refill Files &amp; Data Hub</span>
+          </div>
+        </div>
+
+        <div class="form-grid">
+          <div>
+            <div class="css-art-dropzone" id="cssArtDropzone"
+                 onclick="document.getElementById('importFileInput').click()"
+                 ondragover="event.preventDefault(); this.classList.add('dragover');"
+                 ondragleave="this.classList.remove('dragover');"
+                 ondrop="handleDropImportFile(event)">
+              <div class="css-art-doc-stack">
+                <div class="css-art-sheet-back"></div>
+                <div class="css-art-sheet-front">
+                  <span class="css-art-sheet-badge">XLSX / JSON</span>
+                  <div class="css-art-sheet-lines"></div>
+                </div>
+              </div>
+              <h3 style="color:var(--navy-900); font-weight:900; margin-bottom:6px;" data-i18n="dropzoneTitle">
+                Drop Refill File Here or Click to Browse
+              </h3>
+              <p style="font-size:0.82rem; color:var(--text-muted);" data-i18n="dropzoneSub">
+                Supports Excel (.xlsx, .xls) &amp; JSON with National ID, Approval #, Policy #, Company &amp; Dates
+              </p>
+              <input type="file" id="importFileInput" accept=".xlsx,.xls,.json" style="display:none;" onchange="handleImportFile(event)" />
+            </div>
+            <div id="importPreviewBox" style="margin-top:12px;"></div>
+          </div>
+
+          <div class="card" style="background: var(--orange-50); border-color: var(--orange-100); margin-bottom:0; display:flex; flex-direction:column; justify-content:center;">
+            <h3 style="color:var(--navy-900); margin-bottom:8px;">
+              <i class="fa-solid fa-file-export" style="color:var(--orange-500);"></i>
+              <span data-i18n="exportTitle">Export &amp; Backup</span>
+            </h3>
+            <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;" data-i18n="exportSub">
+              Export all insurance records, refill schedules, and scanned QRs.
+            </p>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <button class="btn btn-primary" onclick="exportDataExcel()">
+                <i class="fa-solid fa-file-excel"></i> <span data-i18n="btnExportExcel">Export Excel (.xlsx)</span>
+              </button>
+              <button class="btn btn-orange" onclick="exportDataJSON()">
+                <i class="fa-solid fa-code"></i> <span data-i18n="btnExportJson">Export JSON Backup</span>
+              </button>
+              <button class="btn btn-outline" onclick="downloadRefillTemplateExcel()">
+                <i class="fa-solid fa-download"></i> <span data-i18n="btnTemplate">Download Excel Template</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4.5: Grouped QR Data Hub (Permanent Archive with Product Images & Multi-Invoice per ID) -->
+    <section id="qrdata-tab" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <i class="fa-solid fa-boxes-stacked" style="color: #0284c7;"></i>
+            <span data-i18n="qrDataTitle">QR Data Hub (Saved Insurance QRs &amp; Invoices)</span>
+          </div>
+          <button class="btn btn-sm btn-orange" onclick="promptAndOpenScanner('standalone')">
+            <i class="fa-solid fa-qrcode"></i> <span data-i18n="btnNewQrScan">New QR Scan Session</span>
+          </button>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:14px;">
+          <div class="form-group" style="grid-column: span 2;">
+            <label class="form-label" data-i18n="qrSearchLabel">Search QR Data (Invoice # / National ID / Drug Name / Active Ingredient / QR)</label>
+            <input type="text" id="qrDataSearchInput" class="form-input bidi-text" placeholder="Search by Invoice #, National ID, Drug, or raw QR..." oninput="renderQrDataHub()" />
+          </div>
+        </div>
+        <div id="qrDataHubList" style="display:flex; flex-direction:column; gap:14px;"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: 1-Year History & Universal Search -->
+    <section id="history-tab" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <i class="fa-solid fa-clock-rotate-left" style="color: #7c3aed;"></i>
+            <span data-i18n="historyTitle">1-Year Insurance &amp; Queue History</span>
+          </div>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:14px; align-items:end;">
+          <div class="form-group" style="grid-column: span 2;">
+            <label class="form-label" data-i18n="historySearchLabel">Universal Search (Invoice # / National ID / Policy # / Approval # / Drug / QR)</label>
+            <input type="text" id="historySearchInput" class="form-input bidi-text" placeholder="Search anything across 1 year..." oninput="renderHistoryTab()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="historyRangeLabel">Time Range</label>
+            <select id="historyRangeSelect" class="form-select" onchange="applyHistoryPreset()">
+              <option value="1">Today</option>
+              <option value="7">Last 7 Days</option>
+              <option value="30">Last 30 Days</option>
+              <option value="90">Last 3 Months</option>
+              <option value="365" selected>Last 1 Year (365 Days)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="fromDate">From</label>
+            <input type="date" id="historyDateFrom" class="form-input" onchange="renderHistoryTab()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="toDate">To</label>
+            <input type="date" id="historyDateTo" class="form-input" onchange="renderHistoryTab()" />
+          </div>
+        </div>
+
+        <div id="historyTabResults" style="display:flex; flex-direction:column; gap:12px;"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODAL: CHI Policy Compare & Update ==================== -->
+  <div id="chiCompareModal" class="mirs-modal-backdrop">
+    <div class="mirs-modal">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-scale-balanced" style="color:var(--orange-500);"></i> CHI Policy Verification &amp; Update</div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('chiCompareModal')">✕</button>
+      </div>
+      <div id="chiCompareBody" style="margin-bottom:14px;"></div>
+      <div class="form-grid" style="margin-bottom:14px;">
+        <div class="form-group">
+          <label class="form-label">CHI Policy #</label>
+          <input type="text" id="chiNewPolicy" class="form-input ltr-code" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">CHI Insurance Company</label>
+          <input type="text" id="chiNewCompany" class="form-input bidi-text" list="insuranceCompaniesList" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">CHI Start Date</label>
+          <input type="date" id="chiNewStart" class="form-input" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">CHI End Date</label>
+          <input type="date" id="chiNewEnd" class="form-input" />
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button class="btn btn-outline" onclick="closeModal('chiCompareModal')">Keep Current</button>
+        <button class="btn btn-orange" onclick="applyChiPolicyUpdate()">Update Policy Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Prompt Invoice & ID before Scanner ==================== -->
+  <div id="scannerPromptModal" class="mirs-modal-backdrop">
+    <div class="mirs-modal">
+      <div class="card-header">
+        <div class="card-title">
+          <i class="fa-solid fa-qrcode" style="color: var(--orange-500);"></i>
+          <span data-i18n="scanPromptTitle">Scan Session Info (Optional)</span>
+        </div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('scannerPromptModal')">✕</button>
+      </div>
+      <p style="font-size:0.86rem; color:var(--text-muted); margin-bottom:14px;" data-i18n="scanPromptDesc">
+        Optionally enter Invoice # and National ID to tag scanned QRs, or skip directly to scanning.
+      </p>
+      <div class="form-grid" style="margin-bottom:16px;">
+        <div class="form-group">
+          <label class="form-label" data-i18n="lblInvoice">Invoice # (Optional)</label>
+          <input type="text" id="promptInvoiceInput" class="form-input ltr-code" placeholder="e.g. INV-10452" />
+        </div>
+        <div class="form-group">
+          <label class="form-label" data-i18n="lblNationalId">National ID (Optional)</label>
+          <input type="text" id="promptNationalIdInput" class="form-input ltr-code" placeholder="e.g. 10xxxxxxxx" />
+        </div>
+      </div>
+      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap;">
+        <button class="btn btn-outline" onclick="confirmOpenScanner(true)" data-i18n="btnSkipScan">Skip &amp; Open Scanner</button>
+        <button class="btn btn-orange" onclick="confirmOpenScanner(false)">
+          <i class="fa-solid fa-camera"></i> <span data-i18n="btnStartScan">Start Scanning</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: V9 Triple-Engine QR Scanner ==================== -->
+  <div id="scannerModalOverlay">
+    <div class="scanner-shell">
+      <div class="scanner-header-bar">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <img src="logo.svg" alt="MIRS" width="30" height="30" />
+          <div>
+            <div style="font-weight:900; font-size:1rem; letter-spacing:0.5px;">
+              MIRS SCANNER <span class="mirs-brand-badge">V9 PRO</span>
+            </div>
+            <div style="font-size:0.72rem; color:#cbd5e1;" data-i18n="scannerSub">Grouped Drug &amp; Full-QR Scanner</div>
+          </div>
+        </div>
+
+        <div class="scanner-session-meta">
+          <span class="scanner-meta-chip" onclick="editScannerMeta()">
+            <i class="fa-solid fa-receipt"></i> Inv: <span id="scannerMetaInvoice" class="ltr-code">—</span>
+          </span>
+          <span class="scanner-meta-chip" onclick="editScannerMeta()">
+            <i class="fa-solid fa-id-card"></i> ID: <span id="scannerMetaId" class="ltr-code">—</span>
+          </span>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button class="btn btn-sm btn-orange" onclick="restartCameraStream(event)">
+            <i class="fa-solid fa-arrows-rotate"></i> <span data-i18n="btnReactivateCam">Activate Cam</span>
+          </button>
+          <button class="btn btn-sm btn-emerald" id="scannerSaveToTargetBtn" onclick="saveScannedSession()">
+            <i class="fa-solid fa-check-double"></i> <span data-i18n="btnSaveSession">Save Session</span>
+          </button>
+          <button class="btn btn-sm btn-danger" onclick="closeBarcodeScanner()">✕</button>
+        </div>
+      </div>
+
+      <div class="scanner-body-grid">
+        <div class="scanner-left-column">
+          <div class="scanner-camera-box" onclick="handleCameraTapFocus(event, this)">
+            <div id="reader"></div>
+            <div class="scanner-frame-corners"></div>
+            <div class="scanner-laser-line"></div>
+            <div class="scanner-camera-tools-overlay">
+              <button type="button" id="cameraOverlayTorch" style="display:none;" onclick="toggleScannerTorch(event)">🔦 Flash</button>
+              <button type="button" id="cameraOverlayZoom" style="display:none;" onclick="cycleScannerZoom(event)">🔍 1.0x</button>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-outline" id="scannerSearchToggleBtn" onclick="toggleScannerSearchMode()" style="flex:1;">
+              🔍 Search Mode
+            </button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="openLinkGtinModal(document.getElementById('scannerManualCode')?.value || '')">
+              🔗 Link GTIN
+            </button>
+            <button type="button" class="btn btn-sm btn-danger" onclick="clearAllScannerData()">
+              🗑️ Clear
+            </button>
+          </div>
+
+          <div class="input-with-btn">
+            <input type="text" id="scannerManualCode" class="form-input ltr-code" placeholder="Scan or type QR / GTIN / Code..." oninput="handleScannerManualInput(event)" onkeydown="handleScannerManualInputKey(event)" />
+            <button type="button" class="btn btn-primary" onclick="processManualScannerCode()">Add</button>
+          </div>
+          <div id="scannerSearchSuggestions" style="max-height:180px; overflow-y:auto;"></div>
+          <div id="scannerStatusBanner" style="font-size:0.8rem; color:var(--text-muted); padding:6px 10px; background:var(--bg-page); border-radius:8px; border:1px solid var(--border);">
+            Ready — point camera at DataMatrix or QR code.
+          </div>
+        </div>
+
+        <div class="scanner-cards-wrap">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <strong style="color:var(--navy-900); font-size:0.95rem;">
+              <i class="fa-solid fa-layer-group" style="color:var(--orange-500);"></i>
+              Scanned Items (<span id="scannedItemsCount">0</span> Items | <span id="scannedQrsTotalCount">0</span> QRs)
+            </strong>
+            <button type="button" class="btn btn-sm btn-outline" onclick="copyAllScannedQrs()">
+              <i class="fa-solid fa-copy"></i> Copy All QRs
+            </button>
+          </div>
+          <div id="scannedItemsList" style="display:flex; flex-direction:column; gap:12px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Link Unregistered GTIN ==================== -->
+  <div id="modalLinkGtin" class="mirs-modal-backdrop">
+    <div class="mirs-modal">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-link" style="color:var(--orange-500);"></i> Link GTIN / Barcode to Item</div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('modalLinkGtin')">✕</button>
+      </div>
+      <div class="form-group" style="margin-bottom:10px;">
+        <label class="form-label">Extracted GTIN / Barcode</label>
+        <input type="text" id="inputLinkGtinValue" class="form-input ltr-code" readonly />
+      </div>
+      <div class="form-group" style="margin-bottom:10px;">
+        <label class="form-label">Search Existing Drug</label>
+        <input type="text" id="inputLinkItemSearchOrCode" class="form-input bidi-text" placeholder="Type drug name or code..." oninput="renderGtinLinkSuggestions()" />
+        <div id="gtinLinkSuggestions" style="max-height:140px; overflow-y:auto; margin-top:6px;"></div>
+      </div>
+      <hr style="margin:12px 0; border:none; border-top:1px dashed var(--border);" />
+      <label style="display:flex; align-items:center; gap:8px; font-weight:700; cursor:pointer; margin-bottom:10px;">
+        <input type="checkbox" id="chkNewItemEntry" onchange="toggleNewGtinFields()" />
+        Or create a new drug entry
+      </label>
+      <div id="boxNewItemFields" style="display:none;" class="form-grid">
+        <div class="form-group">
+          <label class="form-label">Trade Name *</label>
+          <input type="text" id="newLinkItemNameEn" class="form-input" placeholder="e.g. AUGMENTIN 1G TAB" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Active Ingredient</label>
+          <input type="text" id="newLinkItemActive" class="form-input" placeholder="e.g. Amoxicillin / Clavulanic Acid" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Item Code</label>
+          <input type="text" id="newLinkItemCode" class="form-input ltr-code" placeholder="e.g. 100552" />
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+        <button class="btn btn-outline" onclick="closeModal('modalLinkGtin')">Cancel</button>
+        <button class="btn btn-orange" onclick="saveGtinLink()">Save Link</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Drug Picker ==================== -->
+  <div id="drugPickerModal" class="mirs-modal-backdrop">
+    <div class="mirs-modal wide">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-pills" style="color:var(--orange-500);"></i> Select Medications</div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('drugPickerModal')">✕</button>
+      </div>
+      <input type="text" id="drugPickerSearch" class="form-input bidi-text" placeholder="Search by drug name or code..." oninput="searchDrugsForPicker()" style="margin-bottom:12px;" />
+      <div id="drugPickerResults" style="max-height:360px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Queue History ==================== -->
+  <div id="queueHistoryModal" class="mirs-modal-backdrop">
+    <div class="mirs-modal wide">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-clock-rotate-left" style="color:var(--orange-500);"></i> Dispensing Queue History</div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('queueHistoryModal')">✕</button>
+      </div>
+      <div id="queueHistoryBody" style="max-height:460px; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Refill Complete Confirmation (28d/month, max 84d) ==================== -->
+  <div id="refillCompleteModal" class="mirs-modal-backdrop">
+    <div class="mirs-modal">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-circle-check" style="color:var(--emerald-600);"></i> Confirm Dispense &amp; Update Next Refill</div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('refillCompleteModal')">✕</button>
+      </div>
+      <input type="hidden" id="completePatientId" />
+      <div class="form-grid" style="margin-bottom:14px;">
+        <div class="form-group">
+          <label class="form-label">Actual Dispense Date</label>
+          <input type="date" id="completeDispenseDate" class="form-input" onchange="recalcCompleteNextRefill()" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Refill Duration (Max 3 Months)</label>
+          <select id="completeRefillDays" class="form-select" onchange="recalcCompleteNextRefill()">
+            <option value="28">1 Month (28 Days)</option>
+            <option value="56">2 Months (56 Days)</option>
+            <option value="84">3 Months Max (84 Days)</option>
+          </select>
+        </div>
+        <div class="form-group" style="grid-column: span 2;">
+          <label class="form-label">Next Refill Date (Auto)</label>
+          <input type="date" id="completeNextRefillDate" class="form-input" />
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button class="btn btn-outline" onclick="closeModal('refillCompleteModal')">Cancel</button>
+        <button class="btn btn-emerald" onclick="confirmDispenseAndSave()">Confirm &amp; Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Write Print ==================== -->
+  <div id="writePrintModal" class="mirs-modal-backdrop">
+    <div class="mirs-modal">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-print" style="color:var(--orange-500);"></i> Free-Form Thermal Print (Write)</div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('writePrintModal')">✕</button>
+      </div>
+      <div class="form-grid" style="margin-bottom:12px;">
+        <div class="form-group">
+          <label class="form-label">Patient Name / Title</label>
+          <input type="text" id="writePatientName" class="form-input bidi-text" placeholder="Patient name..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Approval / Policy / ID</label>
+          <input type="text" id="writeCodeValue" class="form-input ltr-code" placeholder="APR-..." />
+        </div>
+        <div class="form-group" style="grid-column: span 2;">
+          <label class="form-label">Notes / Instructions</label>
+          <textarea id="writeNoteText" class="form-textarea bidi-text" rows="3" placeholder="Write any instructions or medications..."></textarea>
+        </div>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button class="btn btn-primary" onclick="executeWritePrint()">
+          <i class="fa-solid fa-print"></i> Print Label
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Alarm ==================== -->
+  <div id="alarmModal" class="mirs-modal-backdrop">
+    <div class="mirs-modal" style="border-top-color: var(--red-600);">
+      <div class="card-header">
+        <div class="card-title" style="color: var(--red-600);">
+          <i class="fa-solid fa-bell fa-shake"></i> Insurance Refill Reminder!
+        </div>
+      </div>
+      <div id="alarmModalBody" style="margin-bottom:16px;"></div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+        <button class="btn btn-outline" onclick="snoozeActiveAlarm()">Snooze 10m</button>
+        <button class="btn btn-emerald" onclick="dismissActiveAlarm()">Done / Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="mirsPrintArea"></div>
+  <div class="mirs-toast-container" id="toastContainer"></div>
+
+  <script src="scanner.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
