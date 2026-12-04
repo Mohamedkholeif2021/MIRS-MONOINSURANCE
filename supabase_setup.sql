@@ -104,3 +104,36 @@ ALTER PUBLICATION supabase_realtime ADD TABLE public.mirs_qr_sessions;
 INSERT INTO public.mirs_pharmacies (pharmacy_code, pharmacy_name, password_hash)
 VALUES ('PH1', 'MONO Insurance Pharmacy', '1234')
 ON CONFLICT (pharmacy_code) DO NOTHING;
+
+
+-- 8. Attachments Table & Storage Bucket (1-Year Retention for Images & PDFs)
+CREATE TABLE IF NOT EXISTS public.mirs_attachments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  pharmacy_id UUID NOT NULL REFERENCES public.mirs_pharmacies(id) ON DELETE CASCADE,
+  patient_id UUID NOT NULL,
+  file_name TEXT NOT NULL,
+  file_type TEXT DEFAULT '',
+  file_size BIGINT DEFAULT 0,
+  storage_path TEXT NOT NULL,
+  public_url TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  expires_at TIMESTAMPTZ DEFAULT (now() + INTERVAL '365 days')
+);
+
+CREATE INDEX IF NOT EXISTS idx_mirs_attach_patient ON public.mirs_attachments(patient_id);
+CREATE INDEX IF NOT EXISTS idx_mirs_attach_pharmacy ON public.mirs_attachments(pharmacy_id);
+
+ALTER TABLE public.mirs_attachments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Allow all MIRS attachments" ON public.mirs_attachments;
+CREATE POLICY "Allow all MIRS attachments" ON public.mirs_attachments FOR ALL USING (true) WITH CHECK (true);
+
+ALTER PUBLICATION supabase_realtime ADD TABLE public.mirs_attachments;
+
+-- Create Storage Bucket for MIRS Attachments (Images & PDFs)
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('mirs_attachments', 'mirs_attachments', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public Access mirs_attachments" ON storage.objects;
+CREATE POLICY "Public Access mirs_attachments" ON storage.objects
+  FOR ALL USING (bucket_id = 'mirs_attachments') WITH CHECK (bucket_id = 'mirs_attachments');

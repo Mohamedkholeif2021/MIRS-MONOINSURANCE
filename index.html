@@ -351,6 +351,21 @@
             </div>
           </div>
 
+          <div style="background: var(--navy-50); border: 1.5px solid var(--navy-100); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <strong style="color: var(--navy-900);">
+                  <i class="fa-solid fa-paperclip" style="color: var(--orange-500);"></i>
+                  <span>Attachments (Images &amp; PDFs — Kept 1 Year)</span>
+                </strong>
+                <div id="formAttachCount" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">0 files attached</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" onclick="openAttachmentsForForm()">
+                <i class="fa-solid fa-folder-open"></i> Open Attachments Manager
+              </button>
+            </div>
+          </div>
+
           <div class="form-group" style="margin-bottom: 16px;">
             <label class="form-label" data-i18n="lblRefillDuration">Refill Duration (28 Days / Month — Max 3 Months)</label>
             <div class="refill-selector">
@@ -387,6 +402,21 @@
             </div>
             <div id="formDrugsPreview" style="display:flex; flex-direction:column; gap:6px; font-size:0.84rem; color:var(--text-muted);">
               No medications attached yet.
+            </div>
+          </div>
+
+          <div style="background: var(--navy-50); border: 1.5px solid var(--navy-100); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <strong style="color: var(--navy-900);">
+                  <i class="fa-solid fa-paperclip" style="color: var(--orange-500);"></i>
+                  <span>Attachments (Images &amp; PDFs — Kept 1 Year)</span>
+                </strong>
+                <div id="formAttachCount" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">0 files attached</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" onclick="openAttachmentsForForm()">
+                <i class="fa-solid fa-folder-open"></i> Open Attachments Manager
+              </button>
             </div>
           </div>
 
@@ -870,6 +900,72 @@
       <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
         <button class="btn btn-outline" onclick="snoozeActiveAlarm()">Snooze 10m</button>
         <button class="btn btn-emerald" onclick="dismissActiveAlarm()">Done / Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Fullscreen Attachments Manager (1-Year Retention) ==================== -->
+  <div id="attachmentsModal">
+    <div class="attach-shell">
+      <div class="attach-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <img src="logo.svg" alt="MIRS" width="30" height="30" />
+          <div>
+            <div style="font-weight:900; font-size:1rem;">
+              MIRS ATTACHMENTS <span class="mirs-brand-badge">1-YEAR ARCHIVE</span>
+            </div>
+            <div id="attachModalSubtitle" style="font-size:0.75rem; color:#cbd5e1;">Images &amp; PDF Documents</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-danger" onclick="closeModal('attachmentsModal')">✕ Close</button>
+      </div>
+
+      <div class="attach-body">
+        <!-- Left Sidebar: CSS Art Upload + File Grid -->
+        <div class="attach-sidebar">
+          <div class="css-art-dropzone" id="attachDropzone" style="padding:18px 14px;"
+               onclick="document.getElementById('attachFileInput').click()"
+               ondragover="event.preventDefault(); this.classList.add('dragover');"
+               ondragleave="this.classList.remove('dragover');"
+               ondrop="handleAttachDrop(event)">
+            <div class="css-art-doc-stack" style="width:72px; height:64px; margin-bottom:8px;">
+              <div class="css-art-sheet-back"></div>
+              <div class="css-art-sheet-front">
+                <span class="css-art-sheet-badge">IMG / PDF</span>
+                <div class="css-art-sheet-lines"></div>
+              </div>
+            </div>
+            <div style="font-weight:800; font-size:0.86rem; color:var(--navy-900);">Drop Images or PDFs Here</div>
+            <div style="font-size:0.74rem; color:var(--text-muted);">Saved in Cloud for 1 Year (365 Days)</div>
+            <input type="file" id="attachFileInput" multiple accept="image/*,.pdf" style="display:none;" onchange="handleAttachFilesSelected(event)" />
+          </div>
+
+          <div style="font-weight:800; font-size:0.84rem; color:var(--navy-900);">
+            Attached Files (<span id="attachCountBadge">0</span>)
+          </div>
+          <div class="attach-grid" id="attachGalleryGrid"></div>
+        </div>
+
+        <!-- Right Preview Pane: Image Zoom & Embedded PDF Viewer -->
+        <div class="attach-preview-pane">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <strong id="attachPreviewTitle" style="color:var(--navy-900); font-size:0.95rem;">Select a file to preview</strong>
+            <div style="display:flex; gap:6px; align-items:center;" id="attachPreviewControls">
+              <button type="button" class="btn btn-sm btn-outline" onclick="zoomAttachPreview(-0.3)">➖</button>
+              <button type="button" class="btn btn-sm btn-primary" onclick="resetAttachPreviewZoom()">100%</button>
+              <button type="button" class="btn btn-sm btn-orange" onclick="zoomAttachPreview(0.3)">➕</button>
+              <a id="attachDownloadLink" href="#" target="_blank" download class="btn btn-sm btn-emerald" style="display:none;">
+                <i class="fa-solid fa-download"></i>
+              </a>
+            </div>
+          </div>
+          <div class="attach-preview-stage" id="attachPreviewStage" onwheel="handleAttachPreviewWheel(event)">
+            <div style="text-align:center; color:var(--text-muted); padding:24px;">
+              <i class="fa-solid fa-photo-film fa-3x" style="color:var(--orange-500); margin-bottom:10px;"></i>
+              <p>Click any image or PDF on the left to preview &amp; zoom here.</p>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

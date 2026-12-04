@@ -6,6 +6,10 @@
 let patients = [];
 let queueHistory = [];
 let qrSessions = [];
+let attachmentsByPatient = {};
+let activeAttachPatientId = null;
+let pendingFormPatientId = null;
+let attachPreviewScale = 1;
 let currentFilter = 'today'; // Always opens on Due Today
 let selectedRefillDays = 28; // 28 days = 1 month (max 84 days = 3 months)
 let formDrugsList = [];
@@ -429,10 +433,11 @@ function handleLogout() {
 async function loadFromSupabase() {
   if (!supabaseClient || !currentUser) return;
   const oneYearAgo = new Date(Date.now() - 365 * 86400000).toISOString();
-  const [{ data: pData }, { data: hData }, { data: qData }] = await Promise.all([
+  const [{ data: pData }, { data: hData }, { data: qData }, { data: aData }] = await Promise.all([
     supabaseClient.from('mirs_patients').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }),
     supabaseClient.from('mirs_queue_history').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false }).limit(2000),
-    supabaseClient.from('mirs_qr_sessions').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }).limit(1000)
+    supabaseClient.from('mirs_qr_sessions').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }).limit(1000),
+    supabaseClient.from('mirs_attachments').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false })
   ]);
   if (Array.isArray(pData)) patients = pData.map(mapDbPatient);
   if (Array.isArray(hData)) queueHistory = hData;
@@ -445,7 +450,15 @@ async function loadFromSupabase() {
       createdAt: r.created_at
     }));
   }
+  attachmentsByPatient = {};
+  if (Array.isArray(aData)) {
+    for (const att of aData) {
+      if (!attachmentsByPatient[att.patient_id]) attachmentsByPatient[att.patient_id] = [];
+      attachmentsByPatient[att.patient_id].push(att);
+    }
+  }
   refreshAllViews();
+  if (activeAttachPatientId) renderAttachGallery();
 }
 
 function subscribeSupabaseRealtime() {
@@ -454,6 +467,7 @@ function subscribeSupabaseRealtime() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'mirs_patients', filter: `pharmacy_id=eq.${currentUser.id}` }, () => loadFromSupabase())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'mirs_queue_history', filter: `pharmacy_id=eq.${currentUser.id}` }, () => loadFromSupabase())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'mirs_qr_sessions', filter: `pharmacy_id=eq.${currentUser.id}` }, () => loadFromSupabase())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'mirs_attachments', filter: `pharmacy_id=eq.${currentUser.id}` }, () => loadFromSupabase())
     .subscribe();
 }
 
@@ -797,9 +811,11 @@ function renderFormDrugsPreview() {
 function resetPatientForm() {
   document.getElementById('patientForm').reset();
   document.getElementById('editingPatientId').value = '';
+  pendingFormPatientId = null;
   document.getElementById('extraApprovalsContainer').innerHTML = '';
   formDrugsList = [];
   renderFormDrugsPreview();
+  updateFormAttachCount();
   selectRefill(28);
   setTodayDate('dispensingDate', true);
   updatePolicyStatusPreview();
@@ -824,7 +840,7 @@ async function savePatientForm(e, alsoAddToQueue = false) {
     : (existing?.queueNumber || null);
 
   const record = {
-    id: existing?.id || crypto.randomUUID(),
+    id: existing?.id || pendingFormPatientId || crypto.randomUUID(),
     nationalId,
     patientName: document.getElementById('patientName').value.trim(),
     phoneNumber: document.getElementById('phoneNumber').value.trim(),
@@ -986,11 +1002,17 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Distinct Approval vs Policy Badges (1-Click Copy) -->
+        <!-- Distinct Editable Approval vs Policy Badges (with 1-Click Copy) -->
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          ${p.approvalNumber ? `<span class="apr-pill copy-chip-btn" onclick="copyTextToClipboard('${escapeAttr(p.approvalNumber)}')" title="Copy Approval #">📋 Apr: <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span> 📋</span>` : ''}
-          <span class="pol-pill copy-chip-btn" onclick="${p.policyNumber ? `copyTextToClipboard('${escapeAttr(p.policyNumber)}')` : `toggleCardInlineEdit('${p.id}')`}" title="Copy Policy #">
-            🛡️ Pol: <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span> ${p.policyNumber ? '📋' : '✏️'}
+          <span class="apr-pill card-inline-field">
+            📋 Apr:
+            <input type="text" id="card-apr-${p.id}" value="${escapeAttr(p.approvalNumber || '')}" placeholder="—" oninput="markCardDirty('${p.id}')" />
+            <span class="copy-chip-btn" onclick="copyTextToClipboard(document.getElementById('card-apr-${p.id}').value)" title="Copy Approval #">📋</span>
+          </span>
+          <span class="pol-pill card-inline-field">
+            🛡️ Pol:
+            <input type="text" id="card-pol-${p.id}" value="${escapeAttr(p.policyNumber || '')}" placeholder="—" oninput="markCardDirty('${p.id}')" />
+            <span class="copy-chip-btn" onclick="copyTextToClipboard(document.getElementById('card-pol-${p.id}').value)" title="Copy Policy #">📋</span>
           </span>
         </div>
 
@@ -1010,30 +1032,40 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Refill Countdown + Direct 1M/2M/3M & Date Edit on Card -->
+        <!-- Refill Countdown + Direct 1M/2M/3M & Date Edit (Requires Confirm!) -->
         <div class="refill-countdown-box">
           <div style="font-size:0.78rem; flex:1; min-width:170px;">
             <div>📅 Disp: <strong class="ltr-code">${p.dispensingDate || '—'}</strong></div>
             <div style="display:flex; align-items:center; gap:5px; margin-top:4px; flex-wrap:wrap;">
               <span>🔄 <strong>Refill:</strong></span>
-              <input type="date" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.nextRefillDate || ''}" onchange="updateCardRefillDate('${p.id}', this.value)" />
+              <input type="date" id="card-refill-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.nextRefillDate || ''}" onchange="markCardDirty('${p.id}')" />
+              <input type="hidden" id="card-dur-${p.id}" value="${p.refillPeriod || 28}" />
             </div>
           </div>
           <div style="display:flex; flex-direction:column; align-items:flex-end; gap:5px;">
             <span class="refill-days-pill ${refillCd.cls}">${refillCd.label}</span>
-            <div class="card-duration-pills">
-              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 28 ? 'active' : ''}" onclick="setCardRefillDuration('${p.id}', 28)">1M</button>
-              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 56 ? 'active' : ''}" onclick="setCardRefillDuration('${p.id}', 56)">2M</button>
-              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 84 ? 'active' : ''}" onclick="setCardRefillDuration('${p.id}', 84)">3M</button>
+            <div class="card-duration-pills" id="card-durs-${p.id}">
+              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 28 ? 'active' : ''}" data-days="28" onclick="previewCardDuration('${p.id}', 28)">1M</button>
+              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 56 ? 'active' : ''}" data-days="56" onclick="previewCardDuration('${p.id}', 56)">2M</button>
+              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 84 ? 'active' : ''}" data-days="84" onclick="previewCardDuration('${p.id}', 84)">3M</button>
             </div>
           </div>
         </div>
 
-        <!-- Inline Quick Note Editor -->
+        <!-- Inline Quick Note Editor (Requires Confirm!) -->
         <div style="display:flex; gap:5px; align-items:center;">
-          <input type="text" class="form-input bidi-text" style="padding:5px 9px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
+          <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:5px 9px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
                  placeholder="📝 Quick note..." value="${escapeAttr(p.generalNote || '')}"
-                 onchange="updateCardNote('${p.id}', this.value)" />
+                 oninput="markCardDirty('${p.id}')" />
+        </div>
+
+        <!-- Confirm / Cancel Pending Card Changes Bar -->
+        <div class="card-confirm-bar" id="card-confirm-${p.id}">
+          <span style="font-size:0.76rem; font-weight:800; color:#9a3412;">⚠️ Unsaved changes</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="revertCardChanges('${p.id}')">↩️ Revert</button>
+            <button type="button" class="btn btn-sm btn-emerald" onclick="confirmCardChanges('${p.id}')">✅ Confirm</button>
+          </div>
         </div>
 
         ${(p.drugsList?.length) ? `
@@ -1070,6 +1102,9 @@ function renderPatients() {
           <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
             <i class="fa-solid fa-qrcode"></i> QR
           </button>
+          <button class="btn btn-sm btn-outline" onclick="openAttachmentsModal('${p.id}')" title="Attachments (1 Year)">
+            📎 Files (${(attachmentsByPatient[p.id] || []).length})
+          </button>
           <button class="btn btn-sm btn-outline" onclick="toggleCardInlineEdit('${p.id}')">✏️ Edit</button>
           ${p.imported ? `<button class="btn btn-sm btn-emerald" onclick="markImportedReviewed('${p.id}')" title="تأكيد المراجعة وإلغاء علامة مستورد">✅ Update</button>` : ''}
           <button class="btn btn-sm btn-emerald" onclick="shareWhatsApp('${p.id}')">
@@ -1084,35 +1119,42 @@ function renderPatients() {
   }).join('');
 }
 
-async function setCardRefillDuration(id, days) {
+function markCardDirty(id) {
+  document.getElementById(`card-confirm-${id}`)?.classList.add('visible');
+}
+
+function previewCardDuration(id, days) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
-  p.refillPeriod = days;
   const base = p.dispensingDate || new Date().toISOString().split('T')[0];
-  p.dispensingDate = base;
   const d = new Date(base + 'T00:00:00');
   d.setDate(d.getDate() + days);
-  p.nextRefillDate = d.toISOString().split('T')[0];
-  await persistPatient(p);
-  refreshAllViews();
-  showToast(`✅ Refill updated: ${days} days (${p.nextRefillDate})`);
+
+  document.getElementById(`card-refill-${id}`).value = d.toISOString().split('T')[0];
+  document.getElementById(`card-dur-${id}`).value = String(days);
+  document.querySelectorAll(`#card-durs-${id} .card-dur-btn`).forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.days) === days);
+  });
+  markCardDirty(id);
 }
 
-async function updateCardRefillDate(id, newDate) {
-  const p = patients.find(x => x.id === id);
-  if (!p || !newDate) return;
-  p.nextRefillDate = newDate;
-  await persistPatient(p);
-  refreshAllViews();
-  showToast(`✅ Refill Date: ${newDate}`);
+function revertCardChanges(id) {
+  renderPatients();
+  showToast('↩️ تم التراجع عن التعديلات');
 }
 
-async function updateCardNote(id, newNote) {
+async function confirmCardChanges(id) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
-  p.generalNote = newNote.trim();
+  p.approvalNumber = document.getElementById(`card-apr-${id}`).value.trim();
+  p.policyNumber = document.getElementById(`card-pol-${id}`).value.trim();
+  p.nextRefillDate = document.getElementById(`card-refill-${id}`).value || p.nextRefillDate;
+  p.refillPeriod = Math.min(84, Number(document.getElementById(`card-dur-${id}`).value) || p.refillPeriod || 28);
+  p.generalNote = document.getElementById(`card-note-${id}`).value.trim();
+  p.imported = false;
   await persistPatient(p);
-  showToast('📝 Note saved');
+  refreshAllViews();
+  showToast('✅ تم تأكيد وحفظ التعديلات');
 }
 
 function toggleCardInlineEdit(id) {
@@ -1864,7 +1906,25 @@ function renderHistoryTab() {
     }))
   ];
 
-  const filtered = records.filter(r => {
+  // Deduplicate: same (nationalId + approvalNumber) or same QR invoice should appear once
+  const priority = { 'Dispensed': 3, 'Insurance Record': 2, 'QR Invoice Scan': 2, 'Queue Removed': 1 };
+  const dedupMap = new Map();
+  for (const r of records) {
+    const key = r.kind === 'QR Invoice Scan'
+      ? `QR_${r.nationalId}_${r.invoiceNumber}_${r.id}`
+      : (r.approvalNumber ? `APR_${r.nationalId}_${r.approvalNumber}` : `REC_${r.id}`);
+    const existing = dedupMap.get(key);
+    if (!existing || (priority[r.kind] || 0) >= (priority[existing.kind] || 0)) {
+      dedupMap.set(key, {
+        ...r,
+        drugs: (r.drugs && r.drugs.length) ? r.drugs : (existing?.drugs || []),
+        invoiceNumber: r.invoiceNumber || existing?.invoiceNumber || ''
+      });
+    }
+  }
+  const uniqueRecords = Array.from(dedupMap.values());
+
+  const filtered = uniqueRecords.filter(r => {
     if (dFrom && r.date && r.date < dFrom) return false;
     if (dTo && r.date && r.date > dTo) return false;
     if (!q) return true;
@@ -1951,4 +2011,185 @@ function resetLightboxZoom() {
 function handleLightboxWheel(e) {
   e.preventDefault();
   zoomLightbox(e.deltaY < 0 ? 0.2 : -0.2);
+}
+
+
+// ==================== 17. Fullscreen Attachments Manager (Images & PDFs, 1-Year Retention) ====================
+function getOrCreateFormPatientId() {
+  const editId = document.getElementById('editingPatientId')?.value;
+  if (editId) return editId;
+  if (!pendingFormPatientId) pendingFormPatientId = crypto.randomUUID();
+  return pendingFormPatientId;
+}
+
+function updateFormAttachCount() {
+  const pid = document.getElementById('editingPatientId')?.value || pendingFormPatientId;
+  const count = pid ? (attachmentsByPatient[pid] || []).length : 0;
+  const el = document.getElementById('formAttachCount');
+  if (el) el.textContent = `${count} file(s) attached`;
+}
+
+function openAttachmentsForForm() {
+  const pid = getOrCreateFormPatientId();
+  openAttachmentsModal(pid, document.getElementById('patientName').value || document.getElementById('nationalId').value || 'New Record');
+}
+
+function openAttachmentsModal(patientId, labelOverride = '') {
+  activeAttachPatientId = patientId;
+  const p = patients.find(x => x.id === patientId);
+  document.getElementById('attachModalSubtitle').textContent =
+    labelOverride || (p ? `${p.patientName || p.nationalId} — ID: ${p.nationalId}` : 'Images & PDF Documents');
+  document.getElementById('attachPreviewStage').innerHTML = `
+    <div style="text-align:center; color:var(--text-muted); padding:24px;">
+      <i class="fa-solid fa-photo-film fa-3x" style="color:var(--orange-500); margin-bottom:10px;"></i>
+      <p>Click any image or PDF on the left to preview &amp; zoom here.</p>
+    </div>`;
+  document.getElementById('attachPreviewTitle').textContent = 'Select a file to preview';
+  document.getElementById('attachDownloadLink').style.display = 'none';
+  renderAttachGallery();
+  document.getElementById('attachmentsModal').classList.add('open');
+}
+
+function handleAttachDrop(ev) {
+  ev.preventDefault();
+  document.getElementById('attachDropzone').classList.remove('dragover');
+  if (ev.dataTransfer?.files?.length) uploadAttachmentFiles(ev.dataTransfer.files);
+}
+
+function handleAttachFilesSelected(ev) {
+  if (ev.target?.files?.length) uploadAttachmentFiles(ev.target.files);
+  ev.target.value = '';
+}
+
+async function uploadAttachmentFiles(fileList) {
+  if (!supabaseClient || !currentUser || !activeAttachPatientId) {
+    return showToast('⚠️ Supabase connection required to upload files');
+  }
+  const files = Array.from(fileList);
+  showToast(`⏳ Uploading ${files.length} file(s)...`);
+
+  for (const file of files) {
+    const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `${currentUser.id}/${activeAttachPatientId}/${Date.now()}_${safeName}`;
+    const { error: upErr } = await supabaseClient.storage
+      .from('mirs_attachments')
+      .upload(storagePath, file, { contentType: file.type || 'application/octet-stream', upsert: false });
+
+    if (upErr) {
+      showToast(`❌ Upload error: ${upErr.message}`);
+      continue;
+    }
+
+    const { data: pub } = supabaseClient.storage.from('mirs_attachments').getPublicUrl(storagePath);
+    const publicUrl = pub?.publicUrl || '';
+    const record = {
+      id: crypto.randomUUID(),
+      pharmacy_id: currentUser.id,
+      patient_id: activeAttachPatientId,
+      file_name: file.name,
+      file_type: file.type || '',
+      file_size: file.size || 0,
+      storage_path: storagePath,
+      public_url: publicUrl,
+      created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 365 * 86400000).toISOString()
+    };
+
+    await supabaseClient.from('mirs_attachments').insert(record);
+    if (!attachmentsByPatient[activeAttachPatientId]) attachmentsByPatient[activeAttachPatientId] = [];
+    attachmentsByPatient[activeAttachPatientId].unshift(record);
+  }
+
+  renderAttachGallery();
+  updateFormAttachCount();
+  renderPatients();
+  showToast('✅ Files uploaded & archived for 1 year');
+}
+
+function renderAttachGallery() {
+  const grid = document.getElementById('attachGalleryGrid');
+  if (!grid || !activeAttachPatientId) return;
+  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  document.getElementById('attachCountBadge').textContent = list.length;
+
+  if (list.length === 0) {
+    grid.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:18px; color:var(--text-muted); font-size:0.82rem;">No attachments yet.</div>`;
+    return;
+  }
+
+  grid.innerHTML = list.map(att => {
+    const isPdf = (att.file_type || '').includes('pdf') || /\.pdf$/i.test(att.file_name);
+    return `
+      <div class="attach-item-card" onclick="previewAttachment('${att.id}')">
+        <div class="attach-thumb">
+          ${isPdf
+            ? `<div class="css-art-pdf-badge"></div>`
+            : `<img src="${escapeAttr(att.public_url)}" alt="${escapeAttr(att.file_name)}" />`}
+        </div>
+        <div style="font-size:0.75rem; font-weight:700; color:var(--navy-900); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeAttr(att.file_name)}">
+          ${escapeHtml(att.file_name)}
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <small style="font-size:0.65rem; color:var(--text-muted);">${(att.created_at || '').slice(0, 10)}</small>
+          <button type="button" class="btn btn-sm btn-danger" style="padding:2px 6px; font-size:0.7rem;" onclick="event.stopPropagation(); deleteAttachment('${att.id}')">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function previewAttachment(attId) {
+  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const att = list.find(x => x.id === attId);
+  if (!att) return;
+
+  attachPreviewScale = 1;
+  document.getElementById('attachPreviewTitle').textContent = att.file_name;
+  const dl = document.getElementById('attachDownloadLink');
+  dl.href = att.public_url;
+  dl.style.display = 'inline-flex';
+
+  const stage = document.getElementById('attachPreviewStage');
+  const isPdf = (att.file_type || '').includes('pdf') || /\.pdf$/i.test(att.file_name);
+  if (isPdf) {
+    stage.innerHTML = `<iframe src="${escapeAttr(att.public_url)}"></iframe>`;
+  } else {
+    stage.innerHTML = `<img id="attachPreviewImg" src="${escapeAttr(att.public_url)}" alt="${escapeAttr(att.file_name)}" />`;
+  }
+}
+
+function zoomAttachPreview(delta) {
+  const img = document.getElementById('attachPreviewImg');
+  if (!img) return;
+  attachPreviewScale = Math.min(4, Math.max(0.5, attachPreviewScale + delta));
+  img.style.transform = `scale(${attachPreviewScale.toFixed(2)})`;
+}
+
+function resetAttachPreviewZoom() {
+  const img = document.getElementById('attachPreviewImg');
+  if (!img) return;
+  attachPreviewScale = 1;
+  img.style.transform = 'scale(1)';
+}
+
+function handleAttachPreviewWheel(e) {
+  const img = document.getElementById('attachPreviewImg');
+  if (!img) return;
+  e.preventDefault();
+  zoomAttachPreview(e.deltaY < 0 ? 0.2 : -0.2);
+}
+
+async function deleteAttachment(attId) {
+  const ok = await showCssArtConfirm('Delete Attachment', 'تأكيد حذف هذا المرفق نهائياً؟\nConfirm delete this attachment?');
+  if (!ok) return;
+  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const att = list.find(x => x.id === attId);
+  if (att && supabaseClient) {
+    if (att.storage_path) await supabaseClient.storage.from('mirs_attachments').remove([att.storage_path]);
+    await supabaseClient.from('mirs_attachments').delete().eq('id', attId);
+  }
+  attachmentsByPatient[activeAttachPatientId] = list.filter(x => x.id !== attId);
+  renderAttachGallery();
+  updateFormAttachCount();
+  renderPatients();
+  showToast('🗑️ تم حذف المرفق');
 }
