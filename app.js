@@ -359,7 +359,13 @@ function createProxyClient() {
         subscribe() {
           if (!window._mirsProxyPoll) {
             window._mirsProxyPoll = setInterval(() => {
-              if (currentUser && !document.hidden) loadFromSupabase();
+              if (!currentUser || document.hidden) return;
+              // Never overwrite DOM while user is editing or has unsaved card changes
+              const isEditing = document.querySelector('.inline-edit-drawer.open, .card-confirm-bar.visible');
+              const activeTag = document.activeElement?.tagName;
+              const typingInCard = (activeTag === 'INPUT' || activeTag === 'TEXTAREA') && document.activeElement.closest('#patientsContainer');
+              if (isEditing || typingInCard) return;
+              loadFromSupabase();
             }, 8000);
           }
           return sub;
@@ -1078,6 +1084,13 @@ function renderPatients() {
 
     return `
       <div class="patient-card ${cardStatusCls} ${p.imported ? 'card-imported' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
+        ${p.isBlocked ? `
+          <div class="blocked-card-overlay">
+            <span class="badge badge-red" style="font-size:0.86rem; padding:6px 14px;">⛔ BLOCKED</span>
+            <div class="blocked-reason-box bidi-text">${escapeHtml(p.generalNote || (currentLang === 'ar' ? 'تم حظر العميل من الصرف' : 'Patient blocked from dispensing'))}</div>
+            <button type="button" class="btn btn-sm btn-emerald" onclick="toggleBlockPatient('${p.id}')">🔓 Unblock</button>
+          </div>` : ''}
+        <div class="card-blur-body" style="display:flex; flex-direction:column; gap:10px; flex:1;">
         ${p.imported ? `<div class="imported-watermark">IMPORTED</div>` : ''}
         <div class="patient-card-top">
           <div>
@@ -1113,9 +1126,13 @@ function renderPatients() {
 
         <div class="policy-banner ${pol.state}" style="align-items:center;">
           <div style="flex:1; min-width:0;">
-            <div>
-              <span class="badge ${pol.badgeClass}">${escapeHtml(p.insuranceCompany || 'Insurance')}: ${pol.label}</span>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:170px; background:rgba(255,255,255,0.85);"
+                     placeholder="Insurance Company..." value="${escapeAttr(p.insuranceCompany || '')}"
+                     onfocus="renderCardCompChips('${p.id}')" oninput="renderCardCompChips('${p.id}'); markCardDirty('${p.id}');" />
+              <span class="badge ${pol.badgeClass}">${pol.label}</span>
             </div>
+            <div id="card-comp-sug-${p.id}" style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;"></div>
             ${(p.policyStartDate || p.policyEndDate) ? `
               <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">
                 Policy: <span class="ltr-code">${p.policyStartDate || '—'}</span> → <span class="ltr-code">${p.policyEndDate || '—'}</span>
@@ -1214,6 +1231,7 @@ function renderPatients() {
           </button>
           <button class="btn btn-sm btn-danger" onclick="deletePatient('${p.id}')">✕</button>
         </div>
+        </div>
       </div>`;
   }).join('');
 }
@@ -1247,6 +1265,7 @@ async function confirmCardChanges(id) {
   if (!p) return;
   p.approvalNumber = document.getElementById(`card-apr-${id}`).value.trim();
   p.policyNumber = document.getElementById(`card-pol-${id}`).value.trim();
+  p.insuranceCompany = document.getElementById(`card-comp-${id}`).value.trim();
   p.nextRefillDate = document.getElementById(`card-refill-${id}`).value || p.nextRefillDate;
   p.refillPeriod = Math.min(84, Number(document.getElementById(`card-dur-${id}`).value) || p.refillPeriod || 28);
   p.generalNote = document.getElementById(`card-note-${id}`).value.trim();
@@ -1254,6 +1273,19 @@ async function confirmCardChanges(id) {
   await persistPatient(p);
   refreshAllViews();
   showToast('✅ تم تأكيد وحفظ التعديلات');
+}
+
+function renderCardCompChips(patientId) {
+  const input = document.getElementById(`card-comp-${patientId}`);
+  const box = document.getElementById(`card-comp-sug-${patientId}`);
+  if (!input || !box) return;
+  const q = (input.value || '').trim().toLowerCase();
+  const matches = CHI_INSURANCE_COMPANIES.filter(c => !q || c.toLowerCase().includes(q)).slice(0, 6);
+  box.innerHTML = matches.map(c => `
+    <button type="button" class="card-dur-btn" style="font-size:0.68rem;"
+            onclick="document.getElementById('card-comp-${patientId}').value='${escapeAttr(c)}'; document.getElementById('card-comp-sug-${patientId}').innerHTML=''; markCardDirty('${patientId}');">
+      ${escapeHtml(c)}
+    </button>`).join('');
 }
 
 function toggleCardInlineEdit(id) {
@@ -1289,9 +1321,21 @@ async function markImportedReviewed(id) {
 async function toggleBlockPatient(id) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
-  p.isBlocked = !p.isBlocked;
+  if (!p.isBlocked) {
+    const reason = prompt(currentLang === 'ar' ? 'سبب الحظر (ملاحظة تظهر على الكارت):' : 'Block reason (shown on card):', p.generalNote || '');
+    if (reason === null) return;
+    p.isBlocked = true;
+    if (reason.trim()) p.generalNote = reason.trim();
+    // Automatically remove from Dispensing Queue when blocked
+    p.inQueue = false;
+    p.queueNumber = null;
+    showToast('⛔ تم حظر العميل وإزالته من الطابور');
+  } else {
+    p.isBlocked = false;
+    showToast('🔓 تم فك الحظر عن العميل');
+  }
   await persistPatient(p);
-  renderPatients();
+  refreshAllViews();
 }
 
 async function deletePatient(id) {
@@ -1305,7 +1349,7 @@ async function deletePatient(id) {
 // ==================== 9. Dispensing Queue & History ====================
 function getNextUniqueQueueNumber() {
   const activeNums = patients
-    .filter(x => x.inQueue && x.queueNumber)
+    .filter(x => x.inQueue && !x.isBlocked && x.queueNumber)
     .map(x => Number(x.queueNumber));
   if (activeNums.length === 0) return 1;
   return Math.max(...activeNums) + 1;
@@ -1314,6 +1358,7 @@ function getNextUniqueQueueNumber() {
 async function addToQueue(id) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
+  if (p.isBlocked) return showToast('⛔ العميل محظور — قم بفك الحظر أولاً');
   if (p.inQueue) return showToast(`Already in queue (#${p.queueNumber})`);
   p.inQueue = true;
   p.queueNumber = getNextUniqueQueueNumber();
@@ -1335,12 +1380,18 @@ async function addDueTodayToQueue() {
   showToast(`✅ Added ${due.length} due records to Queue`);
 }
 
+let lastAddedQueueNumber = null;
+
 function renderQueue() {
-  const queued = patients.filter(p => p.inQueue).sort((a, b) => (a.queueNumber || 0) - (b.queueNumber || 0));
+  const queued = patients.filter(p => p.inQueue && !p.isBlocked).sort((a, b) => (a.queueNumber || 0) - (b.queueNumber || 0));
   document.getElementById('navQueueCount').textContent = queued.length;
-  const lastBox = document.getElementById('lastAddedBox');
-  if (lastBox) {
-    lastBox.textContent = queued.length ? `Last Queue #: #${queued[queued.length - 1].queueNumber}` : 'Last Queue #: —';
+  const pill = document.getElementById('lastAddedNumPill');
+  if (queued.length > 0) {
+    lastAddedQueueNumber = queued[queued.length - 1].queueNumber;
+    if (pill) pill.textContent = lastAddedQueueNumber;
+  } else {
+    lastAddedQueueNumber = null;
+    if (pill) pill.textContent = '—';
   }
 
   const tbody = document.getElementById('dispensingQueueBody');
@@ -1353,7 +1404,7 @@ function renderQueue() {
   tbody.innerHTML = queued.map(p => {
     const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
     return `
-      <tr style="background:${p.cardColor || '#fff'};">
+      <tr id="queue-row-${p.queueNumber}" style="background:${p.cardColor || '#fff'};">
         <td><span class="queue-num-pill">${p.queueNumber}</span></td>
         <td>
           <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">${escapeHtml(p.patientName || '—')}</div>
@@ -2574,4 +2625,14 @@ async function removeDmDrug(idx) {
 
 function openScannerFromDrugsManager() {
   openScannerForTarget(dmTarget.type, dmTarget.patientId);
+}
+
+
+function scrollToLastQueueRow() {
+  if (!lastAddedQueueNumber) return showToast('الطابور فارغ حالياً');
+  const row = document.getElementById(`queue-row-${lastAddedQueueNumber}`);
+  if (!row) return;
+  row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  row.classList.add('queue-row-highlight');
+  setTimeout(() => row.classList.remove('queue-row-highlight'), 2200);
 }

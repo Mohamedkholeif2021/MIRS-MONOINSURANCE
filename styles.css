@@ -1809,3 +1809,105 @@ body {
   height: 100%;
   border: none;
 }
+
+
+/* ==================== Blocked Card Blur Overlay ==================== */
+.patient-card.is-blocked {
+  position: relative;
+  overflow: hidden;
+  border-color: #f87171 !important;
+}
+
+.patient-card.is-blocked .card-blur-body {
+  filter: blur(2.5px);
+  opacity: 0.45;
+  pointer-events: none;
+  user-select: none;
+}
+
+.blocked-card-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgba(254, 242, 242, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 18px;
+  gap: 10px;
+}
+
+.blocked-reason-box {
+  background: #ffffff;
+  border: 2px solid #ef4444;
+  color: #991b1b;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-weight: 800;
+  font-size: 0.88rem;
+  max-width: 90%;
+  box-shadow: 0 8px 20px rgba(220, 38, 38, 0.16);
+}
+
+
+/* ==================== LIVE Last Added Queue Banner ==================== */
+.live-queue-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: linear-gradient(135deg, #07162b 0%, #0f294a 100%);
+  color: #ffffff;
+  padding: 10px 20px;
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(7, 22, 43, 0.28);
+  border: 1.5px solid rgba(249, 115, 22, 0.45);
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  margin: 0 auto 14px;
+}
+.live-queue-banner:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 32px rgba(249, 115, 22, 0.28);
+}
+
+.live-dot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.8px;
+}
+.live-dot-badge::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ef4444;
+  animation: dotPulseRing 1.5s infinite;
+}
+
+.live-queue-num-pill {
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #ffffff;
+  font-size: 1.15rem;
+  font-weight: 900;
+  padding: 4px 14px;
+  border-radius: 10px;
+  min-width: 48px;
+  text-align: center;
+  box-shadow: 0 4px 12px rgba(249, 115, 22, 0.4);
+}
+
+tr.queue-row-highlight td {
+  background: #ffedd5 !important;
+  transition: background 0.4s ease;
+}
