@@ -1,9 +1,5 @@
-// Vercel Serverless Function: /api/check-chi
-// Proxies CHI Insurance Policy Check without leaving the MIRS page.
-// Note: If CHI's portal enforces CAPTCHA/WAF, this endpoint reports it cleanly
-// so you can plug in an official NPHIES / CHI API key via Vercel Env Vars.
-
-export default async function handler(req, res) {
+// Vercel Serverless Function: /api/check-chi (CommonJS)
+module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -16,7 +12,6 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'nationalId or policyNumber is required' });
   }
 
-  // If you set an official/licensed API endpoint in Vercel Environment Variables:
   const upstreamUrl = process.env.CHI_UPSTREAM_API_URL;
   const upstreamKey = process.env.CHI_UPSTREAM_API_KEY;
 
@@ -36,7 +31,6 @@ export default async function handler(req, res) {
     }
   }
 
-  // Otherwise, attempt CHI portal probe and detect SharePoint/CAPTCHA/WAF protection
   try {
     const chiRes = await fetch('https://www.chi.gov.sa/servicesdirectory/pages/eservices-checkinsurance.aspx?servicename=checkinsurance', {
       method: 'GET',
@@ -61,4 +55,4 @@ export default async function handler(req, res) {
       policyNumber
     });
   }
-}
+};
