@@ -402,11 +402,12 @@ async function enterAuthenticatedApp() {
     subscribeSupabaseRealtime();
   } else {
     dot.classList.add('local');
-    if (pill) pill.title = 'Local Storage';
-    patients = JSON.parse(localStorage.getItem(`mirs_patients_${currentUser.pharmacy_code}`) || '[]');
-    queueHistory = JSON.parse(localStorage.getItem(`mirs_history_${currentUser.pharmacy_code}`) || '[]');
-    qrSessions = JSON.parse(localStorage.getItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`) || '[]');
+    if (pill) pill.title = 'Supabase Not Connected';
+    patients = [];
+    queueHistory = [];
+    qrSessions = [];
     refreshAllViews();
+    showToast('⚠️ Supabase غير متصل');
   }
 
   applyHistoryPreset();
@@ -444,9 +445,6 @@ async function loadFromSupabase() {
       createdAt: r.created_at
     }));
   }
-  localStorage.setItem(`mirs_patients_${currentUser.pharmacy_code}`, JSON.stringify(patients));
-  localStorage.setItem(`mirs_history_${currentUser.pharmacy_code}`, JSON.stringify(queueHistory));
-  localStorage.setItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`, JSON.stringify(qrSessions));
   refreshAllViews();
 }
 
@@ -488,9 +486,7 @@ function mapDbPatient(row) {
 }
 
 async function persistPatient(p) {
-  if (!currentUser) return;
-  localStorage.setItem(`mirs_patients_${currentUser.pharmacy_code}`, JSON.stringify(patients));
-  if (!supabaseClient) return;
+  if (!currentUser || !supabaseClient) return;
 
   const payload = {
     id: p.id,
@@ -523,7 +519,6 @@ async function persistPatient(p) {
 
 async function removePatientFromStorage(id) {
   patients = patients.filter(p => p.id !== id);
-  if (currentUser) localStorage.setItem(`mirs_patients_${currentUser.pharmacy_code}`, JSON.stringify(patients));
   if (supabaseClient) await supabaseClient.from('mirs_patients').delete().eq('id', id);
 }
 
@@ -551,6 +546,38 @@ function showToast(msg) {
   el.textContent = msg;
   container.appendChild(el);
   setTimeout(() => el.remove(), 3400);
+}
+
+function showCssArtConfirm(title, message) {
+  return new Promise((resolve) => {
+    const modal = document.getElementById('cssArtConfirmModal');
+    if (!modal) return resolve(window.confirm(message));
+    document.getElementById('cssArtConfirmTitle').textContent = title || 'Confirm';
+    document.getElementById('cssArtConfirmMsg').textContent = message || '';
+    modal.classList.add('open');
+
+    const okBtn = document.getElementById('cssArtOkBtn');
+    const cancelBtn = document.getElementById('cssArtCancelBtn');
+    const cleanup = (result) => {
+      modal.classList.remove('open');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      resolve(result);
+    };
+    okBtn.onclick = () => cleanup(true);
+    cancelBtn.onclick = () => cleanup(false);
+  });
+}
+
+function getRefillCountdown(nextRefillDate) {
+  if (!nextRefillDate) return { cls: 'upcoming', label: '—' };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(nextRefillDate + 'T00:00:00');
+  const diff = Math.ceil((target - today) / 86400000);
+  if (diff === 0) return { cls: 'due', label: currentLang === 'ar' ? 'مستحق اليوم!' : 'Due Today!' };
+  if (diff < 0) return { cls: 'overdue', label: currentLang === 'ar' ? `متأخر ${Math.abs(diff)} يوم` : `Overdue ${Math.abs(diff)}d` };
+  return { cls: 'upcoming', label: currentLang === 'ar' ? `باقي ${diff} يوم` : `In ${diff} Days` };
 }
 
 // ==================== 6. Insurance Policy CHI Check & Compare ====================
@@ -916,9 +943,14 @@ function renderPatients() {
           </div>
         </div>
 
-        <div style="display:flex; justify-content:space-between; font-size:0.82rem; background:var(--navy-50); padding:7px 10px; border-radius:8px;">
-          <span>📅 Disp: <strong class="ltr-code">${p.dispensingDate || '—'}</strong></span>
-          <span>🔄 Refill: <strong class="ltr-code" style="color:var(--orange-600);">${p.nextRefillDate || '—'}</strong> (${p.refillPeriod}d)</span>
+        <div class="refill-countdown-box">
+          <div style="font-size:0.8rem;">
+            <div>📅 Disp: <strong class="ltr-code">${p.dispensingDate || '—'}</strong></div>
+            <div style="margin-top:2px;">🔄 <strong style="color:var(--navy-900);">Refill:</strong> <strong class="ltr-code" style="color:var(--orange-600); font-size:0.92rem;">${p.nextRefillDate || '—'}</strong> <small>(${p.refillPeriod}d)</small></div>
+          </div>
+          <span class="refill-days-pill ${getRefillCountdown(p.nextRefillDate).cls}">
+            ${getRefillCountdown(p.nextRefillDate).label}
+          </span>
         </div>
 
         ${(p.drugsList?.length) ? `
@@ -955,10 +987,11 @@ async function toggleBlockPatient(id) {
 }
 
 async function deletePatient(id) {
-  if (!confirm('Delete this insurance record permanently?')) return;
+  const ok = await showCssArtConfirm('Delete Record', 'حذف سجل التأمين هذا نهائياً؟\nDelete this insurance record permanently?');
+  if (!ok) return;
   await removePatientFromStorage(id);
   refreshAllViews();
-  showToast('Deleted');
+  showToast('🗑️ تم الحذف بنجاح');
 }
 
 // ==================== 9. Dispensing Queue & History ====================
@@ -1109,9 +1142,10 @@ async function removeFromQueue(id) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
   const msg = currentLang === 'ar'
-    ? `إزالة (${p.patientName || p.nationalId}) من طابور اليوم فقط؟\n(ملاحظة: بيانات المريض تبقى محفوظة في السجل ولن تُحذف)`
+    ? `إزالة (${p.patientName || p.nationalId}) من طابور اليوم فقط؟\n(بيانات المريض تبقى محفوظة في السجل ولن تُحذف)`
     : `Remove (${p.patientName || p.nationalId}) from today's Queue?\n(Patient data stays safe in your records)`;
-  if (!confirm(msg)) return;
+  const ok = await showCssArtConfirm('Remove from Queue', msg);
+  if (!ok) return;
   await logQueueHistory(p, 'removed');
   p.inQueue = false;
   p.queueNumber = null;
@@ -1226,6 +1260,10 @@ async function handleSaveScannedSessionToMirs(session) {
   } else {
     showToast('✅ Saved to QR Data Hub');
   }
+  window.scannerSession.groups = [];
+  window.scannerSession.invoiceNumber = '';
+  window.scannerSession.nationalId = '';
+  localStorage.removeItem('mirs_scanner_groups');
   refreshAllViews();
   closeBarcodeScanner();
 }
@@ -1585,7 +1623,8 @@ function renderQrDataHub() {
 }
 
 async function deleteQrSession(id) {
-  if (!confirm('تأكيد حذف جلسة الـ QR هذه؟ / Confirm delete this QR session?')) return;
+  const ok = await showCssArtConfirm('Delete QR Session', 'تأكيد حذف جلسة الـ QR هذه؟\nConfirm delete this QR session?');
+  if (!ok) return;
   qrSessions = qrSessions.filter(s => s.id !== id);
   if (currentUser) localStorage.setItem(`mirs_qr_sessions_${currentUser.pharmacy_code}`, JSON.stringify(qrSessions));
   if (supabaseClient) await supabaseClient.from('mirs_qr_sessions').delete().eq('id', id);

@@ -206,11 +206,14 @@ function findProductByCodeOrGTIN(searchCode, rawCode) {
 function promptAndOpenScanner(targetType = 'standalone', prefill = {}) {
   window.scannerSession.targetType = targetType;
   window.scannerSession.targetPatientId = prefill.patientId || null;
+  window.scannerSession.groups = [];
+  lastScanLock = { text: '', time: 0 };
+  localStorage.removeItem('mirs_scanner_groups');
 
   const invInput = document.getElementById('promptInvoiceInput');
   const idInput = document.getElementById('promptNationalIdInput');
-  if (invInput) invInput.value = prefill.invoiceNumber || window.scannerSession.invoiceNumber || '';
-  if (idInput) idInput.value = prefill.nationalId || window.scannerSession.nationalId || '';
+  if (invInput) invInput.value = prefill.invoiceNumber || '';
+  if (idInput) idInput.value = prefill.nationalId || '';
 
   document.getElementById('scannerPromptModal').classList.add('open');
 }
@@ -219,7 +222,13 @@ function confirmOpenScanner(skipMeta = false) {
   if (!skipMeta) {
     window.scannerSession.invoiceNumber = (document.getElementById('promptInvoiceInput')?.value || '').trim();
     window.scannerSession.nationalId = (document.getElementById('promptNationalIdInput')?.value || '').trim();
+  } else {
+    window.scannerSession.invoiceNumber = '';
+    window.scannerSession.nationalId = '';
   }
+  window.scannerSession.groups = [];
+  lastScanLock = { text: '', time: 0 };
+  localStorage.removeItem('mirs_scanner_groups');
   closeModal('scannerPromptModal');
   openBarcodeScanner();
 }
@@ -241,14 +250,6 @@ function openBarcodeScanner() {
   const overlay = document.getElementById('scannerModalOverlay');
   overlay.classList.add('open');
   updateScannerMetaUI();
-
-  // Restore standalone session if empty
-  if (window.scannerSession.targetType === 'standalone' && window.scannerSession.groups.length === 0) {
-    try {
-      const saved = JSON.parse(localStorage.getItem('mirs_scanner_groups') || '[]');
-      if (Array.isArray(saved)) window.scannerSession.groups = saved;
-    } catch {}
-  }
 
   renderScannedGroups();
   setTimeout(() => launchScannerCamera(), 150);
@@ -591,9 +592,7 @@ function addUnregisteredGroup(gtinKey, rawLine, parsed) {
 }
 
 function persistScannerGroups() {
-  if (window.scannerSession.targetType === 'standalone') {
-    localStorage.setItem('mirs_scanner_groups', JSON.stringify(window.scannerSession.groups));
-  }
+  // In-memory only during active scan; saved directly to Supabase on Save Session.
 }
 
 function renderScannedGroups(highlightKey = null) {
@@ -673,16 +672,18 @@ function renderScannedGroups(highlightKey = null) {
   }).join('');
 }
 
-function removeScannerGroup(key) {
-  if (!confirm('تأكيد حذف هذا الصنف وجميع الـ QRs الخاصة به؟ / Confirm delete this item?')) return;
+async function removeScannerGroup(key) {
+  const ok = await showCssArtConfirm('Delete Scanned Item', 'تأكيد حذف هذا الصنف وجميع الـ QRs الخاصة به؟\nConfirm delete this item & its QRs?');
+  if (!ok) return;
   window.scannerSession.groups = window.scannerSession.groups.filter(g => g.key !== key);
   persistScannerGroups();
   renderScannedGroups();
   showToast('🗑️ تم حذف الصنف');
 }
 
-function removeSingleQr(groupKey, idx) {
-  if (!confirm('تأكيد حذف سطر الـ QR هذا؟ / Confirm delete this QR line?')) return;
+async function removeSingleQr(groupKey, idx) {
+  const ok = await showCssArtConfirm('Delete QR Line', 'تأكيد حذف سطر الـ QR هذا؟\nConfirm delete this QR line?');
+  if (!ok) return;
   const grp = window.scannerSession.groups.find(g => g.key === groupKey);
   if (!grp) return;
   grp.qrs.splice(idx, 1);
@@ -710,10 +711,14 @@ function copyAllScannedQrs() {
   copyTextToClipboard(lines.join('\n'));
 }
 
-function clearAllScannerData() {
-  if (window.scannerSession.groups.length > 0 && !confirm('مسح جميع الأصناف والـ QRs الممسوحة في هذه الجلسة؟')) return;
+async function clearAllScannerData() {
+  if (window.scannerSession.groups.length > 0) {
+    const ok = await showCssArtConfirm('Clear Scan Session', 'مسح جميع الأصناف والـ QRs الممسوحة في هذه الجلسة؟\nClear all scanned items?');
+    if (!ok) return;
+  }
   window.scannerSession.groups = [];
-  persistScannerGroups();
+  lastScanLock = { text: '', time: 0 };
+  localStorage.removeItem('mirs_scanner_groups');
   renderScannedGroups();
 }
 

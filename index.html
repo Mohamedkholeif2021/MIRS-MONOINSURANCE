@@ -874,6 +874,21 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: CSS Art Confirm / Delete ==================== -->
+  <div id="cssArtConfirmModal" class="mirs-modal-backdrop" style="z-index: 200050;">
+    <div class="mirs-modal" style="max-width:410px; text-align:center; border-top-color:var(--red-600);">
+      <div class="css-art-trash-wrap">
+        <div class="css-art-bin"></div>
+      </div>
+      <h3 id="cssArtConfirmTitle" style="color:var(--navy-900); font-weight:900; margin-bottom:8px;">Confirm Action</h3>
+      <p id="cssArtConfirmMsg" style="font-size:0.88rem; color:var(--text-muted); margin-bottom:18px; white-space:pre-line;"></p>
+      <div style="display:flex; gap:10px; justify-content:center;">
+        <button type="button" class="btn btn-outline" id="cssArtCancelBtn" style="min-width:110px;">Cancel</button>
+        <button type="button" class="btn btn-danger" id="cssArtOkBtn" style="min-width:110px; background:var(--red-600); color:#fff;">Confirm</button>
+      </div>
+    </div>
+  </div>
+
   <div id="mirsPrintArea"></div>
   <div class="mirs-toast-container" id="toastContainer"></div>
 
