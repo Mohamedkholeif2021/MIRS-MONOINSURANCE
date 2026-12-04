@@ -1421,51 +1421,55 @@ function openScannerForTarget(targetType, patientId = null) {
 }
 
 async function handleSaveScannedSessionToMirs(session) {
-  // Always archive into QR Data Hub (for insurance error lookup / multi-invoice per ID)
-  if (session.groups.length > 0 && currentUser) {
-    const qrRec = {
-      id: crypto.randomUUID(),
-      invoiceNumber: session.invoiceNumber || '',
-      nationalId: session.nationalId || '',
-      items: JSON.parse(JSON.stringify(session.groups)),
-      createdAt: new Date().toISOString()
-    };
-    qrSessions.unshift(qrRec);
-    if (supabaseClient) {
-      await supabaseClient.from('mirs_qr_sessions').insert({
-        id: qrRec.id,
-        pharmacy_id: currentUser.id,
-        invoice_number: qrRec.invoiceNumber,
-        national_id: qrRec.nationalId,
-        items: qrRec.items
-      });
-    }
-  }
-
   if (session.targetType === 'form') {
     session.groups.forEach(g => {
       const existing = formDrugsList.find(d => d.code === g.code);
-      if (existing) existing.qrs = [...(existing.qrs || []), ...g.qrs];
-      else formDrugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qrs: g.qrs });
+      if (existing) {
+        existing.qrs = [...(existing.qrs || []), ...g.qrs];
+        existing.qty = existing.qrs.length || existing.qty || 1;
+      } else {
+        formDrugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qty: g.qrs.length || 1, qrs: g.qrs });
+      }
     });
-    if (session.invoiceNumber && !document.getElementById('invoiceNumber').value) document.getElementById('invoiceNumber').value = session.invoiceNumber;
-    if (session.nationalId && !document.getElementById('nationalId').value) document.getElementById('nationalId').value = session.nationalId;
     renderFormDrugsPreview();
-    showToast('✅ Scanned items & QRs attached to form + QR Data Hub');
+    showToast('✅ Scanned drugs attached to this form');
   } else if (session.targetType === 'patient' && session.targetPatientId) {
     const p = patients.find(x => x.id === session.targetPatientId);
     if (p) {
       p.drugsList = p.drugsList || [];
       session.groups.forEach(g => {
         const existing = p.drugsList.find(d => d.code === g.code);
-        if (existing) existing.qrs = [...(existing.qrs || []), ...g.qrs];
-        else p.drugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qrs: g.qrs });
+        if (existing) {
+          existing.qrs = [...(existing.qrs || []), ...g.qrs];
+          existing.qty = existing.qrs.length || existing.qty || 1;
+        } else {
+          p.drugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qty: g.qrs.length || 1, qrs: g.qrs });
+        }
       });
-      if (session.invoiceNumber) p.invoiceNumber = session.invoiceNumber;
       await persistPatient(p);
-      showToast('✅ Scanned QRs saved to patient + QR Data Hub');
+      showToast(`✅ Saved directly to ${p.patientName || p.nationalId} (Apr: ${p.approvalNumber || '—'})`);
     }
   } else {
+    // Standalone QR Data Hub session only
+    if (session.groups.length > 0 && currentUser) {
+      const qrRec = {
+        id: crypto.randomUUID(),
+        invoiceNumber: session.invoiceNumber || '',
+        nationalId: session.nationalId || '',
+        items: JSON.parse(JSON.stringify(session.groups)),
+        createdAt: new Date().toISOString()
+      };
+      qrSessions.unshift(qrRec);
+      if (supabaseClient) {
+        await supabaseClient.from('mirs_qr_sessions').insert({
+          id: qrRec.id,
+          pharmacy_id: currentUser.id,
+          invoice_number: qrRec.invoiceNumber,
+          national_id: qrRec.nationalId,
+          items: qrRec.items
+        });
+      }
+    }
     showToast('✅ Saved to QR Data Hub');
   }
   window.scannerSession.groups = [];

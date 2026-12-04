@@ -210,10 +210,18 @@ function promptAndOpenScanner(targetType = 'standalone', prefill = {}) {
   lastScanLock = { text: '', time: 0 };
   localStorage.removeItem('mirs_scanner_groups');
 
+  // If opened from a specific patient card or form, bind directly & skip the generic prompt!
+  if (targetType === 'patient' || targetType === 'form') {
+    window.scannerSession.invoiceNumber = prefill.invoiceNumber || '';
+    window.scannerSession.nationalId = prefill.nationalId || '';
+    openBarcodeScanner();
+    return;
+  }
+
   const invInput = document.getElementById('promptInvoiceInput');
   const idInput = document.getElementById('promptNationalIdInput');
-  if (invInput) invInput.value = prefill.invoiceNumber || '';
-  if (idInput) idInput.value = prefill.nationalId || '';
+  if (invInput) invInput.value = '';
+  if (idInput) idInput.value = '';
 
   document.getElementById('scannerPromptModal').classList.add('open');
 }
