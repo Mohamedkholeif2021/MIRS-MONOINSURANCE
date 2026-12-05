@@ -1869,14 +1869,14 @@ function renderPatients() {
                 ${p.policyMaxLimit && p.policyMaxLimit !== '—' ? `<span class="badge badge-emerald">${currentLang === 'ar' ? 'حد أقصى:' : 'Max:'} ${escapeHtml(p.policyMaxLimit)}</span>` : ''}
               </div>` : ''}
           </div>
-          <div class="policy-days-circle ${pol.state}" title="${t('lblDaysUnit')}">
+          <div class="policy-days-circle ${pol.state} ${pol.daysLeft !== null && pol.daysLeft < 28 ? 'under28' : ''}" title="${t('lblDaysUnit')}">
             <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
             <small>${pol.daysLeft !== null ? t('lblDaysUnit') : ''}</small>
           </div>
         </div>
 
         <!-- Box 3: Creative 3-Month Policy Capacity Meter (1-28d=1M, 29-56d=2M, 57+d=3M) -->
-        <div id="card-cap-${p.id}">${policyAlertHtml}</div>
+        <div id="card-cap-${p.id}" class="card-cap-wrap">${policyAlertHtml}</div>
 
         <!-- Box 4: Editable Dispensing Date + Auto-Recalculating Refill Date + 1M/2M/3M -->
         <div class="refill-countdown-box">
@@ -1902,14 +1902,14 @@ function renderPatients() {
         </div>
 
         <!-- Box 5: Inline Quick Note Editor -->
-        <div style="display:flex; gap:5px; align-items:center;">
+        <div class="card-note-row" style="display:flex; gap:5px; align-items:center;">
           <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:6px 10px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
                  placeholder="📝 ${t('phNotes')}" value="${escapeAttr(p.generalNote || '')}"
                  oninput="markCardDirty('${p.id}')" />
         </div>
 
         <!-- Always-Visible CSS Art Confirm Bar (Prominent for Imported & Edited Cards) -->
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:6px 10px;">
+        <div class="card-confirm-bar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:6px 10px;">
           <div style="font-size:0.76rem; color:var(--navy-900);">
             ${(p.drugsList?.length) ? `💊 <strong>${p.drugsList.length}</strong> ${p.drugsList.length === 1 ? t('lblItem') : t('lblItems')} ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}` : `<span style="color:var(--text-muted);">${currentLang === 'ar' ? 'لا توجد أدوية مرفقة' : 'No drugs attached'}</span>`}
           </div>
@@ -3205,6 +3205,13 @@ function renderHistoryTab() {
   const dFrom = document.getElementById('historyDateFrom')?.value || '';
   const dTo = document.getElementById('historyDateTo')?.value || '';
 
+  // Lookup patient metadata by National ID to enrich QR Invoice Scans & Queue History
+  const patientByNid = new Map();
+  for (const p of patients) {
+    const nid = (p.nationalId || '').trim();
+    if (nid && !patientByNid.has(nid)) patientByNid.set(nid, p);
+  }
+
   // Combine Patients + Queue History + QR Sessions for complete 1-year search
   const records = [
     ...patients.map(p => ({
@@ -3220,47 +3227,79 @@ function renderHistoryTab() {
       insuranceCompany: p.insuranceCompany || '',
       drugs: p.drugsList || []
     })),
-    ...queueHistory.map(h => ({
-      kind: h.action_type === 'dispensed' ? 'Dispensed' : 'Queue Removed',
-      badge: h.action_type === 'dispensed' ? 'badge-emerald' : 'badge-amber',
-      id: h.patient_id,
-      date: (h.created_at || '').slice(0, 10),
-      nationalId: h.national_id || '',
-      patientName: h.patient_name || '',
-      invoiceNumber: '',
-      approvalNumber: h.approval_number || '',
-      policyNumber: h.policy_number || '',
-      insuranceCompany: h.insurance_company || '',
-      drugs: h.drugs_list || []
-    })),
-    ...qrSessions.map(s => ({
-      kind: 'QR Invoice Scan',
-      badge: 'badge-orange',
-      id: s.id,
-      date: (s.createdAt || '').slice(0, 10),
-      nationalId: s.nationalId || '',
-      patientName: '',
-      invoiceNumber: s.invoiceNumber || '',
-      approvalNumber: '',
-      policyNumber: '',
-      insuranceCompany: '',
-      drugs: s.items || []
-    }))
+    ...queueHistory.map(h => {
+      const ref = patientByNid.get((h.national_id || '').trim());
+      return {
+        kind: h.action_type === 'dispensed' ? 'Dispensed' : 'Queue Removed',
+        badge: h.action_type === 'dispensed' ? 'badge-emerald' : 'badge-amber',
+        id: h.patient_id,
+        date: (h.created_at || '').slice(0, 10),
+        nationalId: h.national_id || '',
+        patientName: h.patient_name || ref?.patientName || '',
+        invoiceNumber: ref?.invoiceNumber || '',
+        approvalNumber: h.approval_number || ref?.approvalNumber || '',
+        policyNumber: h.policy_number || ref?.policyNumber || '',
+        insuranceCompany: h.insurance_company || ref?.insuranceCompany || '',
+        drugs: h.drugs_list || []
+      };
+    }),
+    ...qrSessions.map(s => {
+      const ref = patientByNid.get((s.nationalId || '').trim());
+      return {
+        kind: 'QR Invoice Scan',
+        badge: 'badge-orange',
+        id: s.id,
+        date: (s.createdAt || '').slice(0, 10),
+        nationalId: s.nationalId || '',
+        patientName: ref?.patientName || '',
+        invoiceNumber: s.invoiceNumber || '',
+        approvalNumber: ref?.approvalNumber || '',
+        policyNumber: ref?.policyNumber || '',
+        insuranceCompany: ref?.insuranceCompany || '',
+        drugs: s.items || []
+      };
+    })
   ];
 
-  // Deduplicate: same (nationalId + approvalNumber) or same QR invoice should appear once
+  const mergeDrugsLists = (listA = [], listB = []) => {
+    const map = new Map();
+    for (const d of [...listA, ...listB]) {
+      const dk = (d.code || d.gtin || d.name || '').trim().toLowerCase() || Math.random().toString(36);
+      if (!map.has(dk)) {
+        map.set(dk, { ...d, qrs: [...(d.qrs || [])] });
+      } else {
+        const tgt = map.get(dk);
+        tgt.qrs = [...(tgt.qrs || []), ...(d.qrs || [])];
+        tgt.qty = tgt.qrs.length || tgt.qty || 1;
+      }
+    }
+    return Array.from(map.values());
+  };
+
+  // Deduplicate & Group same Invoice # (on same date + National ID) together
   const priority = { 'Dispensed': 3, 'Insurance Record': 2, 'QR Invoice Scan': 2, 'Queue Removed': 1 };
   const dedupMap = new Map();
   for (const r of records) {
+    const inv = (r.invoiceNumber || '').trim().toLowerCase();
+    const nid = (r.nationalId || '').trim().toLowerCase();
     const key = r.kind === 'QR Invoice Scan'
-      ? `QR_${r.nationalId}_${r.invoiceNumber}_${r.id}`
-      : (r.approvalNumber ? `APR_${r.nationalId}_${r.approvalNumber}` : `REC_${r.id}`);
+      ? (inv ? `QR_INV_${r.date}_${nid}_${inv}` : `QR_${nid}_${r.id}`)
+      : (r.approvalNumber ? `APR_${nid}_${r.approvalNumber}` : `REC_${r.id}`);
     const existing = dedupMap.get(key);
-    if (!existing || (priority[r.kind] || 0) >= (priority[existing.kind] || 0)) {
+    if (!existing) {
+      dedupMap.set(key, { ...r, drugs: mergeDrugsLists(r.drugs, []) });
+    } else {
+      const winner = (priority[r.kind] || 0) >= (priority[existing.kind] || 0) ? r : existing;
       dedupMap.set(key, {
-        ...r,
-        drugs: (r.drugs && r.drugs.length) ? r.drugs : (existing?.drugs || []),
-        invoiceNumber: r.invoiceNumber || existing?.invoiceNumber || ''
+        ...winner,
+        patientName: winner.patientName || existing.patientName || r.patientName || '',
+        policyNumber: winner.policyNumber || existing.policyNumber || r.policyNumber || '',
+        insuranceCompany: winner.insuranceCompany || existing.insuranceCompany || r.insuranceCompany || '',
+        approvalNumber: winner.approvalNumber || existing.approvalNumber || r.approvalNumber || '',
+        invoiceNumber: winner.invoiceNumber || existing.invoiceNumber || r.invoiceNumber || '',
+        drugs: r.kind === 'QR Invoice Scan' && existing.kind === 'QR Invoice Scan'
+          ? mergeDrugsLists(existing.drugs, r.drugs)
+          : ((winner.drugs && winner.drugs.length) ? winner.drugs : (existing.drugs || r.drugs || []))
       });
     }
   }

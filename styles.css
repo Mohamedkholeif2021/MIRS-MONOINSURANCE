@@ -543,6 +543,40 @@ body {
   grid-template-columns: 1fr;
 }
 
+@media (min-width: 900px) {
+  .patients-grid.full-width .card-blur-body {
+    display: grid !important;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 10px 14px !important;
+    align-items: start;
+  }
+  .patients-grid.full-width .patient-card-top,
+  .patients-grid.full-width .card-codes-grid,
+  .patients-grid.full-width .inline-edit-drawer,
+  .patients-grid.full-width .card-actions-bar {
+    grid-column: 1 / -1;
+  }
+  .patients-grid.full-width .policy-banner {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .patients-grid.full-width .card-cap-wrap {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .patients-grid.full-width .refill-countdown-box {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .patients-grid.full-width .card-note-row {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  .patients-grid.full-width .card-confirm-bar {
+    grid-column: 1 / -1;
+  }
+}
+
 .view-mode-toggle {
   display: inline-flex;
   align-items: center;
@@ -1306,7 +1340,8 @@ body {
 }
 .policy-days-circle.active { border-color: #10b981; color: #065f46; background: #ecfdf5; }
 .policy-days-circle.expiring { border-color: #f59e0b; color: #92400e; background: #fffbeb; }
-.policy-days-circle.expired { border-color: #ef4444; color: #991b1b; background: #fef2f2; }
+.policy-days-circle.expired,
+.policy-days-circle.under28 { border-color: #ef4444; color: #991b1b; background: #fef2f2; }
 .policy-days-circle small { font-size: 0.6rem; font-weight: 700; opacity: 0.85; }
 
 /* ==================== Product Thumbnail in Scanner & QR Data ==================== */
