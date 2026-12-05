@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS public.mirs_patients (
   insurance_company TEXT DEFAULT '',
   policy_start_date DATE,
   policy_end_date DATE,
+  policy_beneficiary TEXT DEFAULT '',
+  policy_class TEXT DEFAULT '',
+  policy_network TEXT DEFAULT '',
+  policy_deductible TEXT DEFAULT '',
+  policy_max_limit TEXT DEFAULT '',
+  policy_upload_date TEXT DEFAULT '',
   invoice_number TEXT DEFAULT '',
   dispensing_date DATE,
   refill_period INTEGER DEFAULT 28 CHECK (refill_period IN (28, 56, 84) OR (refill_period >= 1 AND refill_period <= 84)),
@@ -137,3 +143,11 @@ ON CONFLICT (id) DO NOTHING;
 DROP POLICY IF EXISTS "Public Access mirs_attachments" ON storage.objects;
 CREATE POLICY "Public Access mirs_attachments" ON storage.objects
   FOR ALL USING (bucket_id = 'mirs_attachments') WITH CHECK (bucket_id = 'mirs_attachments');
+
+-- Migration for existing databases: IA Policy Details columns
+ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_beneficiary TEXT DEFAULT '';
+ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_class TEXT DEFAULT '';
+ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_network TEXT DEFAULT '';
+ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_deductible TEXT DEFAULT '';
+ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_max_limit TEXT DEFAULT '';
+ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_upload_date TEXT DEFAULT '';

@@ -980,6 +980,12 @@ function mapDbPatient(row) {
     insuranceCompany: row.insurance_company || '',
     policyStartDate: row.policy_start_date || '',
     policyEndDate: row.policy_end_date || '',
+    policyBeneficiary: row.policy_beneficiary || '',
+    policyClass: row.policy_class || '',
+    policyNetwork: row.policy_network || '',
+    policyDeductible: row.policy_deductible || '',
+    policyMaxLimit: row.policy_max_limit || '',
+    policyUploadDate: row.policy_upload_date || '',
     invoiceNumber: row.invoice_number || '',
     dispensingDate: row.dispensing_date || '',
     refillPeriod: row.refill_period || 28,
@@ -1011,6 +1017,12 @@ async function persistPatient(p) {
     insurance_company: p.insuranceCompany,
     policy_start_date: p.policyStartDate || null,
     policy_end_date: p.policyEndDate || null,
+    policy_beneficiary: p.policyBeneficiary || '',
+    policy_class: p.policyClass || '',
+    policy_network: p.policyNetwork || '',
+    policy_deductible: p.policyDeductible || '',
+    policy_max_limit: p.policyMaxLimit || '',
+    policy_upload_date: p.policyUploadDate || '',
     invoice_number: p.invoiceNumber,
     dispensing_date: p.dispensingDate || null,
     refill_period: Math.min(84, Number(p.refillPeriod) || 28),
@@ -1364,6 +1376,38 @@ async function smartPasteIaResult() {
   showToast(currentLang === 'ar' ? '✅ تم استخراج بيانات الوثيقة وتعبئة الحقول بنجاح!' : '✅ Policy details extracted & filled!');
 }
 
+let _lastAutoClip = '';
+window.addEventListener('focus', async () => {
+  const modal = document.getElementById('chiCompareModal');
+  if (!modal || !modal.classList.contains('open')) return;
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.readText) return;
+    const clip = await navigator.clipboard.readText();
+    if (!clip || clip === _lastAutoClip) return;
+    if (clip.includes('رقم الوثيقة') || clip.includes('شركة التأمين') || clip.includes('Policy Number')) {
+      _lastAutoClip = clip;
+      const parsed = parseIaPortalText(clip);
+      if (parsed.company || parsed.policyNumber || parsed.endDate) {
+        if (parsed.policyNumber) document.getElementById('chiNewPolicy').value = parsed.policyNumber;
+        if (parsed.company) document.getElementById('chiNewCompany').value = parsed.company;
+        if (parsed.startDate) document.getElementById('chiNewStart').value = parsed.startDate;
+        if (parsed.endDate) document.getElementById('chiNewEnd').value = parsed.endDate;
+        if (parsed.nationalId) chiActiveNationalId = parsed.nationalId;
+        chiActiveExtraMeta = {
+          beneficiaryType: parsed.beneficiaryType || chiActiveExtraMeta.beneficiaryType || 'Primary',
+          className: parsed.className || chiActiveExtraMeta.className || '—',
+          networkNum: parsed.networkNum || chiActiveExtraMeta.networkNum || '—',
+          deductible: parsed.deductible || chiActiveExtraMeta.deductible || '—',
+          maxLimit: parsed.maxLimit || chiActiveExtraMeta.maxLimit || '—',
+          uploadDate: parsed.uploadDate || chiActiveExtraMeta.uploadDate || ''
+        };
+        refreshIaCardPreview();
+        showToast(currentLang === 'ar' ? '⚡ تم التقاط نتيجة التأمين تلقائياً من الحافظة!' : '⚡ Auto-filled IA result from clipboard!');
+      }
+    }
+  } catch {}
+});
+
 async function checkPatientPolicyFromCard(patientId) {
   const p = patients.find(x => x.id === patientId);
   if (!p) return;
@@ -1405,12 +1449,12 @@ function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', ta
   const curEnd = targetPatient ? (targetPatient.policyEndDate || '') : (document.getElementById('policyEndDate')?.value || '');
   chiActiveNationalId = targetPatient ? (targetPatient.nationalId || '') : (chiData.nationalId || document.getElementById('nationalId')?.value.trim() || '');
   chiActiveExtraMeta = {
-    beneficiaryType: chiData.beneficiaryType || 'Primary',
-    className: chiData.className || '—',
-    networkNum: chiData.networkNum || '—',
-    deductible: chiData.deductible || '—',
-    maxLimit: chiData.maxLimit || '—',
-    uploadDate: chiData.uploadDate || ''
+    beneficiaryType: chiData.beneficiaryType || targetPatient?.policyBeneficiary || 'Primary',
+    className: chiData.className || targetPatient?.policyClass || '—',
+    networkNum: chiData.networkNum || targetPatient?.policyNetwork || '—',
+    deductible: chiData.deductible || targetPatient?.policyDeductible || '—',
+    maxLimit: chiData.maxLimit || targetPatient?.policyMaxLimit || '—',
+    uploadDate: chiData.uploadDate || targetPatient?.policyUploadDate || ''
   };
 
   document.getElementById('chiNewPolicy').value = chiData.policyNumber || curPol || '';
@@ -1447,6 +1491,12 @@ async function applyChiPolicyUpdate() {
       p.insuranceCompany = newComp;
       p.policyStartDate = newStart;
       p.policyEndDate = newEnd;
+      if (chiActiveExtraMeta.beneficiaryType && chiActiveExtraMeta.beneficiaryType !== '—') p.policyBeneficiary = chiActiveExtraMeta.beneficiaryType;
+      if (chiActiveExtraMeta.className && chiActiveExtraMeta.className !== '—') p.policyClass = chiActiveExtraMeta.className;
+      if (chiActiveExtraMeta.networkNum && chiActiveExtraMeta.networkNum !== '—') p.policyNetwork = chiActiveExtraMeta.networkNum;
+      if (chiActiveExtraMeta.deductible && chiActiveExtraMeta.deductible !== '—') p.policyDeductible = chiActiveExtraMeta.deductible;
+      if (chiActiveExtraMeta.maxLimit && chiActiveExtraMeta.maxLimit !== '—') p.policyMaxLimit = chiActiveExtraMeta.maxLimit;
+      if (chiActiveExtraMeta.uploadDate) p.policyUploadDate = chiActiveExtraMeta.uploadDate;
       await persistPatient(p);
       refreshAllViews();
     }
@@ -1456,6 +1506,7 @@ async function applyChiPolicyUpdate() {
     document.getElementById('insuranceCompany').value = newComp;
     document.getElementById('policyStartDate').value = newStart;
     document.getElementById('policyEndDate').value = newEnd;
+    window._pendingFormPolicyMeta = { ...chiActiveExtraMeta };
     updatePolicyStatusPreview();
   }
   closeModal('chiCompareModal');
@@ -1581,6 +1632,12 @@ async function savePatientForm(e, alsoAddToQueue = false) {
     insuranceCompany: document.getElementById('insuranceCompany').value.trim(),
     policyStartDate: document.getElementById('policyStartDate').value,
     policyEndDate: document.getElementById('policyEndDate').value,
+    policyBeneficiary: window._pendingFormPolicyMeta?.beneficiaryType || existing?.policyBeneficiary || '',
+    policyClass: window._pendingFormPolicyMeta?.className || existing?.policyClass || '',
+    policyNetwork: window._pendingFormPolicyMeta?.networkNum || existing?.policyNetwork || '',
+    policyDeductible: window._pendingFormPolicyMeta?.deductible || existing?.policyDeductible || '',
+    policyMaxLimit: window._pendingFormPolicyMeta?.maxLimit || existing?.policyMaxLimit || '',
+    policyUploadDate: window._pendingFormPolicyMeta?.uploadDate || existing?.policyUploadDate || '',
     invoiceNumber: document.getElementById('invoiceNumber').value.trim(),
     dispensingDate: document.getElementById('dispensingDate').value,
     refillPeriod: Math.min(84, selectedRefillDays),
@@ -1604,6 +1661,7 @@ async function savePatientForm(e, alsoAddToQueue = false) {
   }
 
   await persistPatient(record);
+  window._pendingFormPolicyMeta = null;
   showToast(alsoAddToQueue ? `✅ Saved & Added to Queue (#${record.queueNumber})` : '✅ Insurance record saved');
   resetPatientForm();
   refreshAllViews();
@@ -1798,6 +1856,13 @@ function renderPatients() {
                 <input type="date" id="card-pend-${p.id}" value="${p.policyEndDate || ''}" onchange="markCardDirty('${p.id}')" />
               </div>
             </div>
+            ${(p.policyClass || p.policyDeductible || p.policyNetwork || p.policyMaxLimit) ? `
+              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; font-size:0.7rem;">
+                ${p.policyClass && p.policyClass !== '—' ? `<span class="badge badge-navy">${currentLang === 'ar' ? 'الفئة:' : 'Class:'} ${escapeHtml(p.policyClass)}</span>` : ''}
+                ${p.policyDeductible && p.policyDeductible !== '—' ? `<span class="badge badge-orange">${currentLang === 'ar' ? 'التحمل:' : 'Ded:'} ${escapeHtml(p.policyDeductible)}</span>` : ''}
+                ${p.policyNetwork && p.policyNetwork !== '—' ? `<span class="badge badge-navy">${currentLang === 'ar' ? 'شبكة:' : 'Net:'} ${escapeHtml(p.policyNetwork)}</span>` : ''}
+                ${p.policyMaxLimit && p.policyMaxLimit !== '—' ? `<span class="badge badge-emerald">${currentLang === 'ar' ? 'حد أقصى:' : 'Max:'} ${escapeHtml(p.policyMaxLimit)}</span>` : ''}
+              </div>` : ''}
           </div>
           <div class="policy-days-circle ${pol.state}" title="${t('lblDaysUnit')}">
             <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
