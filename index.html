@@ -353,21 +353,6 @@
             </div>
           </div>
 
-          <div style="background: var(--navy-50); border: 1.5px solid var(--navy-100); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <div>
-                <strong style="color: var(--navy-900);">
-                  <i class="fa-solid fa-paperclip" style="color: var(--orange-500);"></i>
-                  <span>Attachments (Images &amp; PDFs — Kept 1 Year)</span>
-                </strong>
-                <div id="formAttachCount" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">0 files attached</div>
-              </div>
-              <button type="button" class="btn btn-sm btn-primary" onclick="openAttachmentsForForm()">
-                <i class="fa-solid fa-folder-open"></i> Open Attachments Manager
-              </button>
-            </div>
-          </div>
-
           <div class="form-group" style="margin-bottom: 16px;">
             <label class="form-label" data-i18n="lblRefillDuration">Refill Duration (28 Days / Month — Max 3 Months)</label>
             <div class="refill-selector">
@@ -404,21 +389,6 @@
             </div>
             <div id="formDrugsPreview" style="display:flex; flex-direction:column; gap:6px; font-size:0.84rem; color:var(--text-muted);">
               No medications attached yet.
-            </div>
-          </div>
-
-          <div style="background: var(--navy-50); border: 1.5px solid var(--navy-100); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <div>
-                <strong style="color: var(--navy-900);">
-                  <i class="fa-solid fa-paperclip" style="color: var(--orange-500);"></i>
-                  <span>Attachments (Images &amp; PDFs — Kept 1 Year)</span>
-                </strong>
-                <div id="formAttachCount" style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">0 files attached</div>
-              </div>
-              <button type="button" class="btn btn-sm btn-primary" onclick="openAttachmentsForForm()">
-                <i class="fa-solid fa-folder-open"></i> Open Attachments Manager
-              </button>
             </div>
           </div>
 
@@ -476,16 +446,32 @@
           </div>
         </div>
 
+        <div class="form-group" style="margin-bottom:10px;">
+          <input type="text" id="queueTableSearchInput" class="form-input bidi-text" placeholder="🔍 Filter current queue (any field)..." oninput="renderQueue()" />
+        </div>
+
         <div class="table-wrap">
           <table class="mirs-table">
             <thead>
               <tr>
                 <th>#</th>
                 <th data-i18n="thPatient">Patient &amp; ID</th>
-                <th data-i18n="thPolicy">Approval &amp; Policy</th>
+                <th>Approval #</th>
+                <th>Policy #</th>
+                <th>Insurance Co.</th>
                 <th data-i18n="thDrugs">Drugs &amp; QRs</th>
                 <th data-i18n="thColor">Color</th>
                 <th data-i18n="thActions">Actions</th>
+              </tr>
+              <tr class="queue-col-filter-row">
+                <th><input type="text" id="qColNum" class="col-filter-inp ltr-code" placeholder="#" oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColPatient" class="col-filter-inp bidi-text" placeholder="Name / ID..." oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColApr" class="col-filter-inp ltr-code" placeholder="Approval..." oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColPol" class="col-filter-inp ltr-code" placeholder="Policy..." oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColComp" class="col-filter-inp bidi-text" placeholder="Company..." oninput="renderQueue()" /></th>
+                <th></th>
+                <th></th>
+                <th></th>
               </tr>
             </thead>
             <tbody id="dispensingQueueBody"></tbody>
@@ -827,7 +813,8 @@
         <div class="card-title"><i class="fa-solid fa-clock-rotate-left" style="color:var(--orange-500);"></i> Dispensing Queue History</div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('queueHistoryModal')">✕</button>
       </div>
-      <div id="queueHistoryBody" style="max-height:460px; overflow-y:auto;"></div>
+      <input type="text" id="queueHistorySearchInput" class="form-input bidi-text" placeholder="🔍 Search queue history (Name / ID / Approval / Policy / Company)..." oninput="renderQueueHistoryModalBody()" style="margin-bottom:10px;" />
+      <div id="queueHistoryBody" style="max-height:420px; overflow-y:auto;"></div>
     </div>
   </div>
 
@@ -1072,6 +1059,33 @@
         </button>
         <button type="button" class="btn btn-outline" onclick="closeModal('qrCodeDisplayModal')">Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: CSS Art Block Reason ==================== -->
+  <div id="cssArtBlockModal" class="mirs-modal-backdrop" style="z-index: 200055;">
+    <div class="mirs-modal" style="max-width:420px; text-align:center; border-top-color:var(--red-600);">
+      <div class="css-art-block-shield">⛔</div>
+      <h3 style="color:var(--navy-900); font-weight:900; margin-bottom:6px;">Block Patient</h3>
+      <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;">
+        اكتب سبب الحظر (سيظهر فوق الكارت وفي الطابور بدون حذف المريض من الطابور):
+      </p>
+      <input type="text" id="cssArtBlockReasonInput" class="form-input bidi-text" placeholder="مثال: رافض الصرف من الفرع..." style="margin-bottom:14px;" />
+      <div style="display:flex; gap:10px; justify-content:center;">
+        <button type="button" class="btn btn-outline" onclick="closeModal('cssArtBlockModal')">Cancel</button>
+        <button type="button" class="btn btn-danger" style="background:var(--red-600); color:#fff;" onclick="confirmCssArtBlock()">⛔ Confirm Block</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: History Drugs & QRs Detail ==================== -->
+  <div id="historyDrugsModal" class="mirs-modal-backdrop" style="z-index: 200038;">
+    <div class="mirs-modal wide" style="max-width:680px;">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-pills" style="color:var(--orange-500);"></i> <span id="hdModalTitle">Medications &amp; QRs</span></div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('historyDrugsModal')">✕</button>
+      </div>
+      <div id="hdModalBody" style="max-height:65vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px;"></div>
     </div>
   </div>
 

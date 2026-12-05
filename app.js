@@ -361,7 +361,7 @@ function createProxyClient() {
             window._mirsProxyPoll = setInterval(() => {
               if (!currentUser || document.hidden) return;
               // Never overwrite DOM while user is editing or has unsaved card changes
-              const isEditing = document.querySelector('.inline-edit-drawer.open, .card-confirm-bar.visible');
+              const isEditing = document.querySelector('.inline-edit-drawer.open, [id^="card-revert-"][style*="inline-flex"]');
               const activeTag = document.activeElement?.tagName;
               const typingInCard = (activeTag === 'INPUT' || activeTag === 'TEXTAREA') && document.activeElement.closest('#patientsContainer');
               if (isEditing || typingInCard) return;
@@ -1082,6 +1082,8 @@ function renderPatients() {
     else if (refillCd.cls === 'overdue') cardStatusCls = 'card-overdue';
     else if (p.nextRefillDate && p.nextRefillDate <= weekStr) cardStatusCls = 'card-upcoming-soon';
 
+    const policyAlertHtml = getPolicyRefillWarning(p, pol);
+
     return `
       <div class="patient-card ${cardStatusCls} ${p.imported ? 'card-imported' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
         ${p.isBlocked ? `
@@ -1110,7 +1112,7 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Distinct Editable Approval vs Policy Badges (with 1-Click Copy) -->
+        <!-- Box 1: Distinct Editable Approval vs Policy Badges (with 1-Click Copy) -->
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <span class="apr-pill card-inline-field">
             📋 Apr:
@@ -1124,19 +1126,26 @@ function renderPatients() {
           </span>
         </div>
 
+        <!-- Box 2: Insurance Policy Company + Separate Start/End Date Boxes + Remaining Circle -->
         <div class="policy-banner ${pol.state}" style="align-items:center;">
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:170px; background:rgba(255,255,255,0.85);"
+              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:170px; background:rgba(255,255,255,0.88);"
                      placeholder="Insurance Company..." value="${escapeAttr(p.insuranceCompany || '')}"
                      onfocus="renderCardCompChips('${p.id}')" oninput="renderCardCompChips('${p.id}'); markCardDirty('${p.id}');" />
               <span class="badge ${pol.badgeClass}">${pol.label}</span>
             </div>
             <div id="card-comp-sug-${p.id}" style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;"></div>
-            ${(p.policyStartDate || p.policyEndDate) ? `
-              <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">
-                Policy: <span class="ltr-code">${p.policyStartDate || '—'}</span> → <span class="ltr-code">${p.policyEndDate || '—'}</span>
-              </div>` : ''}
+            <div class="policy-dates-grid">
+              <div class="policy-date-box">
+                <label>Policy Start</label>
+                <input type="date" id="card-pstart-${p.id}" value="${p.policyStartDate || ''}" onchange="markCardDirty('${p.id}')" />
+              </div>
+              <div class="policy-date-box">
+                <label>Policy End</label>
+                <input type="date" id="card-pend-${p.id}" value="${p.policyEndDate || ''}" onchange="markCardDirty('${p.id}')" />
+              </div>
+            </div>
           </div>
           <div class="policy-days-circle ${pol.state}" title="Remaining Days">
             <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
@@ -1144,11 +1153,17 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Refill Countdown + Direct 1M/2M/3M & Date Edit (Requires Confirm!) -->
+        <!-- Box 3: Smart Policy-End vs Refill Alert (Bilingual EN/AR) -->
+        ${policyAlertHtml}
+
+        <!-- Box 4: Editable Dispensing Date + Auto-Recalculating Refill Date + 1M/2M/3M -->
         <div class="refill-countdown-box">
-          <div style="font-size:0.78rem; flex:1; min-width:170px;">
-            <div>📅 Disp: <strong class="ltr-code">${p.dispensingDate || '—'}</strong></div>
-            <div style="display:flex; align-items:center; gap:5px; margin-top:4px; flex-wrap:wrap;">
+          <div style="font-size:0.78rem; flex:1; min-width:185px; display:flex; flex-direction:column; gap:5px;">
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <span>📅 <strong>Disp:</strong></span>
+              <input type="date" id="card-disp-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.dispensingDate || ''}" onchange="recalcCardFromDisp('${p.id}')" />
+            </div>
+            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               <span>🔄 <strong>Refill:</strong></span>
               <input type="date" id="card-refill-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.nextRefillDate || ''}" onchange="markCardDirty('${p.id}')" />
               <input type="hidden" id="card-dur-${p.id}" value="${p.refillPeriod || 28}" />
@@ -1164,30 +1179,29 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Inline Quick Note Editor (Requires Confirm!) -->
+        <!-- Box 5: Inline Quick Note Editor -->
         <div style="display:flex; gap:5px; align-items:center;">
-          <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:5px 9px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
+          <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:6px 10px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
                  placeholder="📝 Quick note..." value="${escapeAttr(p.generalNote || '')}"
                  oninput="markCardDirty('${p.id}')" />
         </div>
 
-        <!-- Confirm / Cancel Pending Card Changes Bar -->
-        <div class="card-confirm-bar" id="card-confirm-${p.id}">
-          <span style="font-size:0.76rem; font-weight:800; color:#9a3412;">⚠️ Unsaved changes</span>
-          <div style="display:flex; gap:6px;">
-            <button type="button" class="btn btn-sm btn-outline" onclick="revertCardChanges('${p.id}')">↩️ Revert</button>
-            <button type="button" class="btn btn-sm btn-emerald" onclick="confirmCardChanges('${p.id}')">✅ Confirm</button>
+        <!-- Always-Visible CSS Art Confirm Bar (Prominent for Imported & Edited Cards) -->
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:6px 10px;">
+          <div style="font-size:0.76rem; color:var(--navy-900);">
+            ${(p.drugsList?.length) ? `💊 <strong>${p.drugsList.length}</strong> items ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}` : '<span style="color:var(--text-muted);">No drugs attached</span>'}
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button type="button" class="btn btn-sm btn-outline" id="card-revert-${p.id}" style="display:none;" onclick="revertCardChanges('${p.id}')">↩️ Revert</button>
+            <button type="button" class="css-art-confirm-btn ${p.imported ? 'pulse-imported' : ''}" id="card-confirm-btn-${p.id}" onclick="confirmCardChanges('${p.id}')">
+              ✅ ${p.imported ? (currentLang === 'ar' ? 'تأكيد واعتماد' : 'Confirm & Verify') : (currentLang === 'ar' ? 'تأكيد التعديل' : 'Confirm')}
+            </button>
           </div>
         </div>
 
-        ${(p.drugsList?.length) ? `
-          <div style="font-size:0.78rem; color:var(--navy-900);">
-            💊 <strong>${p.drugsList.length}</strong> items ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}
-          </div>` : ''}
-
-        <!-- Expandable Full Inline Edit Drawer (No Modal Needed!) -->
+        <!-- Expandable Full Inline Edit Drawer (Name / Mobile / ID) -->
         <div class="inline-edit-drawer" id="inlineEdit-${p.id}">
-          <div style="font-size:0.76rem; font-weight:800; color:var(--navy-900);">⚡ Quick Edit All Fields</div>
+          <div style="font-size:0.76rem; font-weight:800; color:var(--navy-900);">⚡ Quick Edit Name / Mobile / ID</div>
           <div class="form-grid" style="grid-template-columns: 1fr 1fr; gap:6px;">
             <input type="text" id="ie-name-${p.id}" class="form-input bidi-text" style="padding:5px 8px; font-size:0.78rem;" placeholder="Patient Name" value="${escapeAttr(p.patientName || '')}" />
             <input type="text" id="ie-phone-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="Mobile" value="${escapeAttr(p.phoneNumber || '')}" />
@@ -1222,7 +1236,6 @@ function renderPatients() {
             📎 Files (${(attachmentsByPatient[p.id] || []).length})
           </button>
           <button class="btn btn-sm btn-outline" onclick="toggleCardInlineEdit('${p.id}')">✏️ Edit</button>
-          ${p.imported ? `<button class="btn btn-sm btn-emerald" onclick="markImportedReviewed('${p.id}')" title="تأكيد المراجعة وإلغاء علامة مستورد">✅ Update</button>` : ''}
           <button class="btn btn-sm btn-emerald" onclick="shareWhatsApp('${p.id}')">
             <i class="fa-brands fa-whatsapp"></i>
           </button>
@@ -1236,15 +1249,50 @@ function renderPatients() {
   }).join('');
 }
 
+function getPolicyRefillWarning(p, pol) {
+  if (!p.policyEndDate || pol.daysLeft === null) return '';
+  const refillDays = Number(p.refillPeriod) || 28;
+  const exceedsEnd = p.nextRefillDate && p.nextRefillDate > p.policyEndDate;
+  if (pol.daysLeft <= 0) {
+    const msg = currentLang === 'ar'
+      ? `تنبيه: البوليصة منتهية (${p.policyEndDate}) — لا يمكن الصرف بالتأمين حتى تجديدها!`
+      : `Policy Expired (${p.policyEndDate}) — Renew policy before dispensing!`;
+    return `<div class="policy-refill-alert-box"><span>⛔</span><span>${msg}</span></div>`;
+  }
+  if (exceedsEnd || pol.daysLeft < refillDays) {
+    const approxMonths = Math.floor(pol.daysLeft / 28);
+    const msg = currentLang === 'ar'
+      ? `تنبيه نهاية البوليصة: متبقي من اليوم ${pol.daysLeft} يوم فقط على انتهاء البوليصة (${p.policyEndDate})! عند الصرف يجب الصرف بحد أقصى ${pol.daysLeft} يوم فقط${approxMonths >= 1 ? ` (حوالي ${approxMonths} شهر)` : ''} حتى نهاية البوليصة وليس ${refillDays} يوم.`
+      : `Policy Coverage Alert: Only ${pol.daysLeft} day(s) left from today until policy ends (${p.policyEndDate})! Dispense up to ${pol.daysLeft} day(s) max${approxMonths >= 1 ? ` (~${approxMonths} month)` : ''} instead of ${refillDays} days.`;
+    return `<div class="policy-refill-alert-box"><span>⚠️</span><span class="bidi-text">${msg}</span></div>`;
+  }
+  return '';
+}
+
 function markCardDirty(id) {
-  document.getElementById(`card-confirm-${id}`)?.classList.add('visible');
+  const rev = document.getElementById(`card-revert-${id}`);
+  if (rev) rev.style.display = 'inline-flex';
+  const btn = document.getElementById(`card-confirm-btn-${id}`);
+  if (btn) btn.classList.add('pulse-imported');
+}
+
+function recalcCardFromDisp(id) {
+  const dispEl = document.getElementById(`card-disp-${id}`);
+  const durEl = document.getElementById(`card-dur-${id}`);
+  const refillEl = document.getElementById(`card-refill-${id}`);
+  if (!dispEl || !dispEl.value || !refillEl) return;
+  const days = Math.min(84, Number(durEl?.value) || 28);
+  const d = new Date(dispEl.value + 'T00:00:00');
+  d.setDate(d.getDate() + days);
+  refillEl.value = d.toISOString().split('T')[0];
+  markCardDirty(id);
 }
 
 function previewCardDuration(id, days) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
-  const base = p.dispensingDate || new Date().toISOString().split('T')[0];
-  const d = new Date(base + 'T00:00:00');
+  const dispVal = document.getElementById(`card-disp-${id}`)?.value || p.dispensingDate || new Date().toISOString().split('T')[0];
+  const d = new Date(dispVal + 'T00:00:00');
   d.setDate(d.getDate() + days);
 
   document.getElementById(`card-refill-${id}`).value = d.toISOString().split('T')[0];
@@ -1266,6 +1314,9 @@ async function confirmCardChanges(id) {
   p.approvalNumber = document.getElementById(`card-apr-${id}`).value.trim();
   p.policyNumber = document.getElementById(`card-pol-${id}`).value.trim();
   p.insuranceCompany = document.getElementById(`card-comp-${id}`).value.trim();
+  p.policyStartDate = document.getElementById(`card-pstart-${id}`).value;
+  p.policyEndDate = document.getElementById(`card-pend-${id}`).value;
+  p.dispensingDate = document.getElementById(`card-disp-${id}`).value || p.dispensingDate;
   p.nextRefillDate = document.getElementById(`card-refill-${id}`).value || p.nextRefillDate;
   p.refillPeriod = Math.min(84, Number(document.getElementById(`card-dur-${id}`).value) || p.refillPeriod || 28);
   p.generalNote = document.getElementById(`card-note-${id}`).value.trim();
@@ -1318,24 +1369,42 @@ async function markImportedReviewed(id) {
   showToast('✅ تم تأكيد المراجعة وتصنيف الكارت حسب موعد الـ Refill');
 }
 
+let blockTargetPatientId = null;
+
 async function toggleBlockPatient(id) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
   if (!p.isBlocked) {
-    const reason = prompt(currentLang === 'ar' ? 'سبب الحظر (ملاحظة تظهر على الكارت):' : 'Block reason (shown on card):', p.generalNote || '');
-    if (reason === null) return;
-    p.isBlocked = true;
-    if (reason.trim()) p.generalNote = reason.trim();
-    // Automatically remove from Dispensing Queue when blocked
-    p.inQueue = false;
-    p.queueNumber = null;
-    showToast('⛔ تم حظر العميل وإزالته من الطابور');
+    blockTargetPatientId = id;
+    document.getElementById('cssArtBlockReasonInput').value = p.generalNote || '';
+    document.getElementById('cssArtBlockModal').classList.add('open');
   } else {
     p.isBlocked = false;
+    await persistPatient(p);
+    refreshAllViews();
     showToast('🔓 تم فك الحظر عن العميل');
   }
+}
+
+async function confirmCssArtBlock() {
+  const p = patients.find(x => x.id === blockTargetPatientId);
+  if (!p) return closeModal('cssArtBlockModal');
+  const reason = document.getElementById('cssArtBlockReasonInput').value.trim();
+  p.isBlocked = true;
+  if (reason) p.generalNote = reason;
+  // Keep inQueue intact as requested (do NOT remove from Queue!)
+  closeModal('cssArtBlockModal');
+  blockTargetPatientId = null;
   await persistPatient(p);
   refreshAllViews();
+  showToast('⛔ تم حظر العميل مع بقائه في الطابور');
+}
+
+function showPatientFromQueue(id) {
+  switchTab('patients');
+  setFilter('all');
+  document.getElementById('searchInput').value = patients.find(x => x.id === id)?.nationalId || '';
+  renderPatients();
 }
 
 async function deletePatient(id) {
@@ -1349,7 +1418,7 @@ async function deletePatient(id) {
 // ==================== 9. Dispensing Queue & History ====================
 function getNextUniqueQueueNumber() {
   const activeNums = patients
-    .filter(x => x.inQueue && !x.isBlocked && x.queueNumber)
+    .filter(x => x.inQueue && x.queueNumber)
     .map(x => Number(x.queueNumber));
   if (activeNums.length === 0) return 1;
   return Math.max(...activeNums) + 1;
@@ -1358,13 +1427,12 @@ function getNextUniqueQueueNumber() {
 async function addToQueue(id) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
-  if (p.isBlocked) return showToast('⛔ العميل محظور — قم بفك الحظر أولاً');
   if (p.inQueue) return showToast(`Already in queue (#${p.queueNumber})`);
   p.inQueue = true;
   p.queueNumber = getNextUniqueQueueNumber();
   await persistPatient(p);
   refreshAllViews();
-  showToast(`✅ Added to Queue #${p.queueNumber}`);
+  showToast(p.isBlocked ? `⚠️ Added Blocked Patient to Queue #${p.queueNumber}` : `✅ Added to Queue #${p.queueNumber}`);
 }
 
 async function addDueTodayToQueue() {
@@ -1383,42 +1451,66 @@ async function addDueTodayToQueue() {
 let lastAddedQueueNumber = null;
 
 function renderQueue() {
-  const queued = patients.filter(p => p.inQueue && !p.isBlocked).sort((a, b) => (a.queueNumber || 0) - (b.queueNumber || 0));
-  document.getElementById('navQueueCount').textContent = queued.length;
+  const allQueued = patients.filter(p => p.inQueue).sort((a, b) => (a.queueNumber || 0) - (b.queueNumber || 0));
+  document.getElementById('navQueueCount').textContent = allQueued.length;
   const pill = document.getElementById('lastAddedNumPill');
-  if (queued.length > 0) {
-    lastAddedQueueNumber = queued[queued.length - 1].queueNumber;
+  if (allQueued.length > 0) {
+    lastAddedQueueNumber = allQueued[allQueued.length - 1].queueNumber;
     if (pill) pill.textContent = lastAddedQueueNumber;
   } else {
     lastAddedQueueNumber = null;
     if (pill) pill.textContent = '—';
   }
 
+  // Apply global queue search + per-column filters
+  const gq = (document.getElementById('queueTableSearchInput')?.value || '').trim().toLowerCase();
+  const cNum = (document.getElementById('qColNum')?.value || '').trim().toLowerCase();
+  const cPat = (document.getElementById('qColPatient')?.value || '').trim().toLowerCase();
+  const cApr = (document.getElementById('qColApr')?.value || '').trim().toLowerCase();
+  const cPol = (document.getElementById('qColPol')?.value || '').trim().toLowerCase();
+  const cComp = (document.getElementById('qColComp')?.value || '').trim().toLowerCase();
+
+  const queued = allQueued.filter(p => {
+    if (gq) {
+      const hay = `${p.queueNumber} ${p.patientName} ${p.nationalId} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany}`.toLowerCase();
+      if (!hay.includes(gq)) return false;
+    }
+    if (cNum && !String(p.queueNumber || '').toLowerCase().includes(cNum)) return false;
+    if (cPat && !`${p.patientName || ''} ${p.nationalId || ''}`.toLowerCase().includes(cPat)) return false;
+    if (cApr && !String(p.approvalNumber || '').toLowerCase().includes(cApr)) return false;
+    if (cPol && !String(p.policyNumber || '').toLowerCase().includes(cPol)) return false;
+    if (cComp && !String(p.insuranceCompany || '').toLowerCase().includes(cComp)) return false;
+    return true;
+  });
+
   const tbody = document.getElementById('dispensingQueueBody');
   if (!tbody) return;
   if (queued.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:30px; color:var(--text-muted);">Queue is empty</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--text-muted);">No matching queue entries</td></tr>`;
     return;
   }
 
   tbody.innerHTML = queued.map(p => {
     const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
     return `
-      <tr id="queue-row-${p.queueNumber}" style="background:${p.cardColor || '#fff'};">
-        <td><span class="queue-num-pill">${p.queueNumber}</span></td>
+      <tr id="queue-row-${p.queueNumber}" style="background:${p.isBlocked ? '#fef2f2' : (p.cardColor || '#fff')};">
+        <td><span class="queue-num-pill" style="${p.isBlocked ? 'background:var(--red-600);' : ''}">${p.queueNumber}</span></td>
         <td>
-          <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">${escapeHtml(p.patientName || '—')}</div>
+          <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">
+            ${escapeHtml(p.patientName || '—')}
+            ${p.isBlocked ? `<span class="badge badge-red">⛔ BLOCKED</span>` : ''}
+          </div>
           <div class="ltr-code" style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.nationalId)}</div>
+          ${p.isBlocked && p.generalNote ? `<div style="font-size:0.72rem; color:var(--red-600); font-weight:700;">📝 ${escapeHtml(p.generalNote)}</div>` : ''}
         </td>
+        <td><strong class="ltr-code">${escapeHtml(p.approvalNumber || '—')}</strong></td>
+        <td><span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></td>
+        <td class="bidi-text">${escapeHtml(p.insuranceCompany || '—')}</td>
         <td>
-          <div>Apr: <strong class="ltr-code">${escapeHtml(p.approvalNumber)}</strong></div>
-          <div style="font-size:0.78rem;">Pol: <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span> (${escapeHtml(p.insuranceCompany || '')})</div>
-        </td>
-        <td>
-          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+          <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
             <span class="badge badge-navy">${p.drugsList?.length || 0} Drugs</span>
             <span class="badge badge-orange">${totalQrs} QR</span>
-            <button class="btn btn-sm btn-outline" onclick="openDrugPicker('patient', '${p.id}')">+ Drug</button>
+            <button class="btn btn-sm btn-outline" onclick="openDrugsManager('patient', '${p.id}')">+ Drug</button>
             <button class="btn btn-sm btn-orange" onclick="openScannerForTarget('patient', '${p.id}')">📷 QR</button>
           </div>
         </td>
@@ -1426,7 +1518,8 @@ function renderQueue() {
           <input type="color" value="${p.cardColor || '#ffffff'}" onchange="changeQueueColor('${p.id}', this.value)" style="width:32px; height:28px; border:none; cursor:pointer;" />
         </td>
         <td>
-          <div style="display:flex; gap:6px;">
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')" title="Show Patient Card">👁️ Show</button>
             <button class="btn btn-sm btn-primary" onclick="openQueuePrintModal('${p.id}')" title="Print Thermal Label">🖨️</button>
             <button class="btn btn-sm btn-emerald" onclick="openRefillCompleteModal('${p.id}')">✓ Done</button>
             <button class="btn btn-sm btn-danger" onclick="removeFromQueue('${p.id}')">✕</button>
@@ -1440,11 +1533,25 @@ function renderQueueSearchSuggestions() {
   const q = (document.getElementById('dispenseSearchInput').value || '').trim().toLowerCase();
   const box = document.getElementById('queueSearchSuggestions');
   if (q.length < 2) { box.innerHTML = ''; return; }
-  const matches = patients.filter(p => !p.inQueue && `${p.nationalId} ${p.approvalNumber} ${p.policyNumber} ${p.patientName}`.toLowerCase().includes(q)).slice(0, 8);
+  // Search ALL registered patients
+  const matches = patients.filter(p => `${p.nationalId} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany} ${p.patientName} ${p.phoneNumber}`.toLowerCase().includes(q)).slice(0, 10);
+  if (matches.length === 0) {
+    box.innerHTML = `<div style="padding:8px; font-size:0.8rem; color:var(--text-muted);">No matching patients found.</div>`;
+    return;
+  }
   box.innerHTML = matches.map(p => `
-    <div style="display:flex; justify-content:space-between; align-items:center; padding:6px 10px; border:1px solid var(--border); border-radius:6px; margin-bottom:4px; background:#fff;">
-      <span><strong>${escapeHtml(p.patientName || p.nationalId)}</strong> — Apr: ${escapeHtml(p.approvalNumber)}</span>
-      <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}'); document.getElementById('queueSearchSuggestions').innerHTML='';">+ Add</button>
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; border:1px solid ${p.isBlocked ? '#fca5a5' : 'var(--border)'}; border-radius:8px; margin-bottom:4px; background:${p.isBlocked ? '#fef2f2' : '#fff'}; flex-wrap:wrap;">
+      <div>
+        <strong>${escapeHtml(p.patientName || p.nationalId)}</strong>
+        <span class="ltr-code" style="font-size:0.78rem;">(${escapeHtml(p.nationalId)})</span>
+        ${p.approvalNumber ? ` — Apr: <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span>` : ''}
+        ${p.isBlocked ? `<span class="badge badge-red">⛔ BLOCKED: ${escapeHtml(p.generalNote || '')}</span>` : ''}
+        ${p.inQueue ? `<span class="badge badge-orange">In Queue #${p.queueNumber}</span>` : ''}
+      </div>
+      <div style="display:flex; gap:5px;">
+        <button class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')">👁️ Show</button>
+        ${!p.inQueue ? `<button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}'); document.getElementById('queueSearchSuggestions').innerHTML='';">+ Add</button>` : ''}
+      </div>
     </div>`).join('');
 }
 
@@ -1533,21 +1640,38 @@ async function logQueueHistory(p, actionType) {
 }
 
 function openQueueHistoryModal() {
+  const inp = document.getElementById('queueHistorySearchInput');
+  if (inp) inp.value = '';
+  renderQueueHistoryModalBody();
+  document.getElementById('queueHistoryModal').classList.add('open');
+}
+
+function renderQueueHistoryModalBody() {
   const body = document.getElementById('queueHistoryBody');
-  if (queueHistory.length === 0) {
-    body.innerHTML = '<p style="text-align:center; padding:24px; color:var(--text-muted);">History is empty</p>';
+  const q = (document.getElementById('queueHistorySearchInput')?.value || '').trim().toLowerCase();
+  const list = queueHistory.filter(h => {
+    if (!q) return true;
+    const hay = `${h.patient_name || ''} ${h.national_id || ''} ${h.approval_number || ''} ${h.policy_number || ''} ${h.insurance_company || ''} ${h.action_type || ''} ${h.date_formatted || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (list.length === 0) {
+    body.innerHTML = '<p style="text-align:center; padding:24px; color:var(--text-muted);">No matching history entries</p>';
   } else {
-    body.innerHTML = queueHistory.map(h => `
-      <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px;">
+    body.innerHTML = list.map(h => `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px; border:1px solid var(--border); border-radius:8px; margin-bottom:8px; flex-wrap:wrap;">
         <div>
           <span class="badge ${h.action_type === 'dispensed' ? 'badge-emerald' : 'badge-red'}">${h.action_type === 'dispensed' ? 'Dispensed' : 'Removed'}</span>
-          <strong>${escapeHtml(h.patient_name || h.national_id)}</strong> — Apr: <span class="ltr-code">${escapeHtml(h.approval_number || '—')}</span>
+          <strong>${escapeHtml(h.patient_name || h.national_id)}</strong>
+          <span class="ltr-code" style="font-size:0.78rem;">(${escapeHtml(h.national_id || '')})</span>
+          ${h.approval_number ? ` — Apr: <span class="ltr-code">${escapeHtml(h.approval_number)}</span>` : ''}
+          ${h.policy_number ? ` | Pol: <span class="ltr-code">${escapeHtml(h.policy_number)}</span>` : ''}
+          ${h.insurance_company ? ` (${escapeHtml(h.insurance_company)})` : ''}
           <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(h.date_formatted || '')}</div>
         </div>
         <button class="btn btn-sm btn-outline" onclick="addToQueue('${h.patient_id}'); closeModal('queueHistoryModal');">Restore</button>
       </div>`).join('');
   }
-  document.getElementById('queueHistoryModal').classList.add('open');
 }
 
 // ==================== 10. Scanner & Drug Picker Integration ====================
@@ -2090,28 +2214,103 @@ function renderHistoryTab() {
     return;
   }
 
-  container.innerHTML = filtered.slice(0, 150).map(r => `
-    <div class="card" style="margin-bottom:0; border-inline-start:4px solid #7c3aed;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-          <span class="badge ${r.badge}">${r.kind}</span>
-          <strong>${escapeHtml(r.patientName || r.nationalId || '—')}</strong>
-          ${r.nationalId ? `<span class="badge badge-navy">ID: <span class="ltr-code">${escapeHtml(r.nationalId)}</span></span>` : ''}
-          ${r.invoiceNumber ? `<span class="badge badge-orange">Inv: <span class="ltr-code">${escapeHtml(r.invoiceNumber)}</span></span>` : ''}
-          ${r.approvalNumber ? `<span class="badge badge-emerald">Apr: <span class="ltr-code">${escapeHtml(r.approvalNumber)}</span></span>` : ''}
-          ${r.policyNumber ? `<span class="badge badge-navy">Pol: <span class="ltr-code">${escapeHtml(r.policyNumber)}</span></span>` : ''}
+  // Sort newest first, then group hierarchically: Date -> National ID -> Cards
+  window._historyDrugsCache = {};
+  filtered.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+  const byDate = new Map();
+  for (const r of filtered.slice(0, 250)) {
+    const dKey = r.date || 'Unknown Date';
+    if (!byDate.has(dKey)) byDate.set(dKey, new Map());
+    const idMap = byDate.get(dKey);
+    const idKey = r.nationalId || 'No ID';
+    if (!idMap.has(idKey)) idMap.set(idKey, []);
+    idMap.get(idKey).push(r);
+  }
+
+  let html = '';
+  for (const [dateStr, idMap] of byDate.entries()) {
+    html += `
+      <div class="history-date-banner">
+        <span>📅 ${escapeHtml(dateStr)}</span>
+        <span class="badge badge-orange">${idMap.size} Patient(s)</span>
+      </div>`;
+
+    for (const [nid, items] of idMap.entries()) {
+      const pName = items.find(x => x.patientName)?.patientName || '';
+      html += `
+        <div class="history-id-group">
+          <div class="history-id-header">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="badge badge-navy">🪪 ID: <span class="ltr-code">${escapeHtml(nid)}</span></span>
+              ${pName ? `<strong style="color:var(--navy-900);">${escapeHtml(pName)}</strong>` : ''}
+            </div>
+            <span class="badge badge-orange">${items.length} Record(s)</span>
+          </div>
+          ${items.map((r, idx) => {
+            const cacheKey = `hd_${dateStr}_${nid}_${idx}`.replace(/[^a-zA-Z0-9_]/g, '_');
+            window._historyDrugsCache[cacheKey] = { title: `${pName || nid} (${dateStr})`, drugs: r.drugs || [] };
+            const totalQrs = (r.drugs || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
+            return `
+              <div class="card" style="margin-bottom:0; padding:12px; border-inline-start:4px solid #7c3aed;">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                  <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                    <span class="badge ${r.badge}">${r.kind}</span>
+                    ${r.invoiceNumber ? `<span class="badge badge-orange">Inv: <span class="ltr-code">${escapeHtml(r.invoiceNumber)}</span></span>` : ''}
+                    ${r.approvalNumber ? `<span class="badge badge-emerald">Apr: <span class="ltr-code">${escapeHtml(r.approvalNumber)}</span></span>` : ''}
+                    ${r.policyNumber ? `<span class="badge badge-navy">Pol: <span class="ltr-code">${escapeHtml(r.policyNumber)}</span></span>` : ''}
+                    ${r.insuranceCompany ? `<small style="color:var(--text-muted); font-weight:700;">(${escapeHtml(r.insuranceCompany)})</small>` : ''}
+                  </div>
+                  ${(r.drugs && r.drugs.length > 0) ? `
+                    <button type="button" class="btn btn-sm btn-primary" onclick="openHistoryDrugsModal('${cacheKey}')">
+                      💊 ${r.drugs.length} Drugs | ${totalQrs} QR
+                    </button>` : ''}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`;
+    }
+  }
+  container.innerHTML = html;
+}
+
+function openHistoryDrugsModal(cacheKey) {
+  const entry = window._historyDrugsCache?.[cacheKey];
+  if (!entry) return;
+  document.getElementById('hdModalTitle').textContent = entry.title || 'Medications & QRs';
+  const body = document.getElementById('hdModalBody');
+  body.innerHTML = entry.drugs.map(d => `
+    <div style="background:var(--bg-page); border:1.5px solid var(--border); border-radius:10px; padding:10px;">
+      <div style="display:flex; gap:12px; align-items:center; margin-bottom:8px;">
+        <div class="product-thumb-box large" style="width:60px; height:60px;" ${d.imageUrl ? `onclick="openImageLightbox('${escapeAttr(d.imageUrl)}', '${escapeAttr(d.name)}')" title="Click to zoom"` : ''}>
+          ${d.imageUrl
+            ? `<img src="${escapeAttr(d.imageUrl)}" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+            : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
         </div>
-        <span style="font-size:0.78rem; color:var(--text-muted);" class="ltr-code">${escapeHtml(r.date || '')}</span>
+        <div style="flex:1;">
+          <div style="font-weight:800; color:var(--navy-900);">${escapeHtml(d.name)}</div>
+          ${d.activeIngredient ? `<div style="font-size:0.78rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(d.activeIngredient)}</div>` : ''}
+          <div style="font-size:0.74rem; color:var(--text-muted);">Qty: <strong>${Number(d.qty) || (d.qrs?.length || 1)}</strong></div>
+        </div>
+        <span class="badge badge-orange">${(d.qrs || []).length} QR</span>
       </div>
-      ${(r.drugs && r.drugs.length > 0) ? `
-        <div style="margin-top:8px; padding-top:8px; border-top:1px dashed var(--border); display:flex; flex-direction:column; gap:6px;">
-          ${r.drugs.map(d => `
-            <div style="font-size:0.8rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-              <span>💊 <strong>${escapeHtml(d.name)}</strong> ${d.activeIngredient ? `(${escapeHtml(d.activeIngredient)})` : ''}</span>
-              ${(d.qrs && d.qrs.length) ? `<span class="badge badge-orange">${d.qrs.length} QR</span>` : ''}
+      ${(d.qrs && d.qrs.length) ? `
+        <div class="qr-lines-list">
+          ${d.qrs.map(qr => `
+            <div class="qr-line-row" style="background:#fff;">
+              <div class="qr-line-raw compact" title="${escapeAttr(qr.raw)}">${escapeHtml(qr.raw)}</div>
+              <div style="display:flex; gap:4px;">
+                <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(qr.raw)}', '${escapeAttr(d.name)}', '${escapeAttr(d.activeIngredient || '')}')">
+                  <i class="fa-solid fa-qrcode"></i> QR
+                </button>
+                <button class="btn btn-sm btn-primary" onclick="copyTextToClipboard('${escapeAttr(qr.raw)}')">
+                  <i class="fa-solid fa-copy"></i> Copy
+                </button>
+              </div>
             </div>`).join('')}
         </div>` : ''}
     </div>`).join('');
+  document.getElementById('historyDrugsModal').classList.add('open');
 }
 
 

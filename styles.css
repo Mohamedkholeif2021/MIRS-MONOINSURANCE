@@ -1911,3 +1911,158 @@ tr.queue-row-highlight td {
   background: #ffedd5 !important;
   transition: background 0.4s ease;
 }
+
+
+/* ==================== Queue Per-Column Filter Inputs ==================== */
+.queue-col-filter-row th {
+  background: #163a66 !important;
+  padding: 5px 6px !important;
+}
+.col-filter-inp {
+  width: 100%;
+  min-width: 60px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--navy-950);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.col-filter-inp:focus {
+  outline: none;
+  border-color: var(--orange-500);
+}
+
+/* ==================== CSS Art Block Shield ==================== */
+.css-art-block-shield {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #fee2e2, #ffedd5);
+  border: 2.5px solid #ef4444;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.9rem;
+  box-shadow: 0 8px 22px rgba(239, 68, 68, 0.22);
+  animation: cssArtShake 2.2s ease-in-out infinite;
+}
+
+/* ==================== 1-Year History Hierarchical Grouping ==================== */
+.history-date-banner {
+  width: 100%;
+  background: linear-gradient(135deg, #0f294a, #1e3a5f);
+  color: #ffffff;
+  font-size: 1.02rem;
+  font-weight: 900;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border-inline-start: 6px solid var(--orange-500);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.history-id-group {
+  background: #f8fafc;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-id-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #cbd5e1;
+}
+
+
+/* ==================== Organized Card Boxes & Policy-Refill Alert (CSS Art) ==================== */
+.policy-dates-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+  width: 100%;
+}
+
+.policy-date-box {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.policy-date-box label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.policy-date-box input[type="date"] {
+  border: none;
+  background: transparent;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--navy-900);
+  width: 100%;
+  outline: none;
+}
+
+.policy-refill-alert-box {
+  background: linear-gradient(135deg, #fff7ed 0%, #fee2e2 100%);
+  border: 2px solid #f97316;
+  border-inline-start: 6px solid #dc2626;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #9a3412;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  box-shadow: 0 4px 14px rgba(239, 68, 68, 0.14);
+  animation: fadeInTab 0.25s ease-out;
+}
+
+.css-art-confirm-btn {
+  background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 900;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.32);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.css-art-confirm-btn:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(16, 185, 129, 0.44);
+}
+.css-art-confirm-btn.pulse-imported {
+  background: linear-gradient(135deg, #4f46e5 0%, #059669 100%);
+  animation: mirsLogoGlow 2s infinite;
+}
