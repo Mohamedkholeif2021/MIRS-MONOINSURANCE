@@ -1784,13 +1784,103 @@ function renderPatients() {
   });
 
   const container = document.getElementById('patientsContainer');
+
+  if (currentFilter === 'imported') {
+    const isAr = currentLang === 'ar';
+    const savedBatches = getImportBatches();
+    const byId = new Map(patients.map(p => [p.id, p]));
+    const matchesSearchAndMeta = (p) => {
+      if (!p) return false;
+      if (q) {
+        const hay = `${p.nationalId} ${p.patientName} ${p.approvalNumber} ${p.policyNumber} ${p.invoiceNumber} ${p.insuranceCompany} ${p.phoneNumber}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (fComp && (p.insuranceCompany || '').trim().toLowerCase() !== fComp) return false;
+      if (dFrom && p.nextRefillDate < dFrom) return false;
+      if (dTo && p.nextRefillDate > dTo) return false;
+      return true;
+    };
+
+    window._renderedImportBatches = {};
+    const coveredNewIds = new Set();
+    let htmlParts = [];
+
+    for (const b of savedBatches) {
+      const bNewIds = (b.newIds || b.ids || []).filter(id => byId.has(id));
+      const bActiveIds = (b.linkedActiveIds || []).filter(id => byId.has(id));
+      const visibleNew = bNewIds.map(id => byId.get(id)).filter(matchesSearchAndMeta);
+      const visibleActive = bActiveIds.map(id => byId.get(id)).filter(matchesSearchAndMeta);
+      if (visibleNew.length === 0 && visibleActive.length === 0) continue;
+
+      bNewIds.forEach(id => coveredNewIds.add(id));
+      window._renderedImportBatches[b.batchId] = { newIds: bNewIds, linkedActiveIds: bActiveIds };
+
+      htmlParts.push(`
+        <div class="import-batch-group-header">
+          <div>
+            <div style="font-size:1rem; font-weight:900; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span>📁 ${escapeHtml(b.fileName || 'Import.xlsx')}</span>
+              <span style="background:rgba(245,158,11,0.22); color:#fde68a; border:1px solid rgba(245,158,11,0.5); padding:2px 10px; border-radius:99px; font-size:0.82rem; font-weight:900;">
+                📅 ${escapeHtml(b.uploadedAtFormatted || '')}
+              </span>
+            </div>
+            <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap; font-size:0.75rem;">
+              <span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}: ${visibleNew.length}</span>
+              <span class="badge" style="background:#2563eb; color:#fff;">🔵 ${isAr ? 'نشط (موجود مسبقاً)' : 'Active (Updated)'}: ${visibleActive.length}</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deleteImportBatch('${escapeAttr(b.batchId)}')">
+            <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح الباتش (الجديد فقط)' : 'Delete Batch (New Only)'}
+          </button>
+        </div>
+      `);
+
+      visibleNew.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: false })));
+      visibleActive.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: true })));
+    }
+
+    const orphanImported = filtered.filter(p => p.imported && !coveredNewIds.has(p.id));
+    if (orphanImported.length > 0) {
+      const orphanIds = orphanImported.map(p => p.id);
+      const orphanBatchId = 'AUTO_ORPHAN';
+      window._renderedImportBatches[orphanBatchId] = { newIds: orphanIds, linkedActiveIds: [] };
+      htmlParts.push(`
+        <div class="import-batch-group-header">
+          <div>
+            <div style="font-size:1rem; font-weight:900;">📁 ${isAr ? 'ملفات مستوردة أخرى' : 'Other Imported Records'}</div>
+            <div style="font-size:0.75rem; margin-top:4px;"><span class="badge badge-emerald">🆕 ${orphanImported.length}</span></div>
+          </div>
+          <button type="button" class="btn btn-sm btn-danger" onclick="deleteImportBatch('${orphanBatchId}')">
+            <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح المجموعة' : 'Delete Group'}
+          </button>
+        </div>
+      `);
+      orphanImported.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: false })));
+    }
+
+    if (htmlParts.length === 0) {
+      const emptyMsg = isAr ? 'لا توجد حالات مستوردة مطابقة للفلتر الحالي.' : 'No matching imported records.';
+      container.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:36px; color:var(--text-muted);">${emptyMsg}</div>`;
+      return;
+    }
+
+    container.innerHTML = htmlParts.join('');
+    renderInlineInvoiceBarcodes();
+    return;
+  }
+
   if (filtered.length === 0) {
     const emptyMsg = currentLang === 'ar' ? 'لا توجد حالات مطابقة للفلتر الحالي.' : 'No matching insurance records for current filter.';
     container.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:36px; color:var(--text-muted);">${emptyMsg}</div>`;
     return;
   }
 
-  container.innerHTML = filtered.map(p => {
+  container.innerHTML = filtered.map(p => renderPatientCardHtml(p, weekStr, { isActiveBlue: false })).join('');
+  renderInlineInvoiceBarcodes();
+}
+
+function renderPatientCardHtml(p, weekStr, opts = {}) {
+    const isActiveBlue = !!opts.isActiveBlue;
     const pol = getPolicyStatus(p.policyStartDate, p.policyEndDate);
     const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
     const refillCd = getRefillCountdown(p.nextRefillDate);
@@ -1802,7 +1892,7 @@ function renderPatients() {
     const policyAlertHtml = getPolicyRefillWarning(p, pol);
 
     return `
-      <div class="patient-card ${cardStatusCls} ${p.imported ? 'card-imported' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
+      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
         ${p.isBlocked ? `
           <div class="blocked-card-overlay">
             <span class="badge badge-red" style="font-size:0.86rem; padding:6px 14px;">⛔ ${t('lblBlocked')}</span>
@@ -1810,7 +1900,7 @@ function renderPatients() {
             <button type="button" class="btn btn-sm btn-emerald" onclick="toggleBlockPatient('${p.id}')">🔓 ${t('btnUnblock')}</button>
           </div>` : ''}
         <div class="card-blur-body" style="display:flex; flex-direction:column; gap:10px; flex:1;">
-        ${p.imported ? `<div class="imported-watermark">${t('lblImported').toUpperCase()}</div>` : ''}
+        ${isActiveBlue ? `<div class="active-blue-watermark">🔵 ACTIVE</div>` : (p.imported ? `<div class="imported-watermark">${t('lblImported').toUpperCase()}</div>` : '')}
         <div class="patient-card-top">
           <div>
             <div style="font-weight:900; font-size:1.05rem; color:var(--navy-900);" class="bidi-text">
@@ -1917,7 +2007,13 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Box 5: Inline Quick Note Editor -->
+        <!-- Box 5: Inline Quick Note Editor + Presets -->
+        <div class="note-presets-bar" style="margin-bottom:2px;">
+          <button type="button" class="note-preset-chip rejected" onclick="appendCardNotePreset('${p.id}', 'Rejected')">❌ Rejected</button>
+          <button type="button" class="note-preset-chip rejected" onclick="appendCardNotePreset('${p.id}', 'Rejected Milk')">🥛 Rejected Milk</button>
+          <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Sensor')">📟 Insulin Sensor</button>
+          <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Pump')">💉 Insulin Pump</button>
+        </div>
         <div class="card-note-row" style="display:flex; gap:5px; align-items:center;">
           <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:6px 10px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
                  placeholder="📝 ${t('phNotes')}" value="${escapeAttr(p.generalNote || '')}"
@@ -1986,8 +2082,24 @@ function renderPatients() {
         </div>
         </div>
       </div>`;
-  }).join('');
-  renderInlineInvoiceBarcodes();
+}
+
+function appendNotePreset(inputId, presetText) {
+  const el = document.getElementById(inputId);
+  if (!el) return;
+  const cur = el.value.trim();
+  if (cur.toLowerCase().includes(presetText.toLowerCase())) return;
+  el.value = cur ? `${cur} | ${presetText}` : presetText;
+}
+
+function appendCardNotePreset(patientId, presetText) {
+  const el = document.getElementById(`card-note-${patientId}`);
+  if (!el) return;
+  const cur = el.value.trim();
+  if (!cur.toLowerCase().includes(presetText.toLowerCase())) {
+    el.value = cur ? `${cur} | ${presetText}` : presetText;
+  }
+  markCardDirty(patientId);
 }
 
 function renderInlineInvoiceBarcodes() {
@@ -3155,20 +3267,32 @@ function buildImportRecords(rawRows) {
     }
   }
 
-  // Match against existing patients by Approval Number
+  // Match against existing patients by Approval # OR (National ID + Approval #) OR (National ID + Invoice #)
   const existingByApproval = new Map();
+  const existingByNidApr = new Map();
+  const existingByNidInv = new Map();
   for (const p of patients) {
-    const k = String(p.approvalNumber || '').trim().toLowerCase();
-    if (k && k !== 'imported') existingByApproval.set(k, p);
+    const aprK = String(p.approvalNumber || '').trim().toLowerCase();
+    const nidK = String(p.nationalId || '').trim().toLowerCase();
+    const invK = String(p.invoiceNumber || '').trim().toLowerCase();
+    if (aprK && aprK !== 'imported') existingByApproval.set(aprK, p);
+    if (nidK && aprK && aprK !== 'imported') existingByNidApr.set(`${nidK}|${aprK}`, p);
+    if (nidK && invK) existingByNidInv.set(`${nidK}|${invK}`, p);
   }
 
   const list = [];
   for (const rec of grouped.values()) {
-    const match = existingByApproval.get(rec.approvalNumber.toLowerCase());
+    const nidK = String(rec.nationalId || '').trim().toLowerCase();
+    const aprK = String(rec.approvalNumber || '').trim().toLowerCase();
+    const invK = String(rec.invoiceNumber || '').trim().toLowerCase();
+    const match =
+      existingByNidApr.get(`${nidK}|${aprK}`) ||
+      existingByApproval.get(aprK) ||
+      (invK ? existingByNidInv.get(`${nidK}|${invK}`) : null);
     rec._exists = !!match;
     rec._existingId = match ? match.id : null;
-    // Select NEW records by default; leave EXISTING unchecked unless user wants to update
-    rec._selected = !match;
+    // Select both NEW and EXISTING (Active) by default so Active records get updated & linked as Blue cards
+    rec._selected = true;
     list.push(rec);
   }
   return list;
@@ -3190,7 +3314,7 @@ function renderImportPreview() {
 
   const rowsHtml = pendingImportRows.map((r, idx) => {
     const statusBadge = r._exists
-      ? `<span class="badge badge-orange" title="${isAr ? 'موجود مسبقاً بنفس رقم الموافقة — حدده للتحديث' : 'Already exists — check to update'}">⚠️ ${isAr ? 'موجود مسبقاً' : 'Exists'}</span>`
+      ? `<span class="badge" style="background:#dbeafe; color:#1d4ed8; border:1px solid #93c5fd;" title="${isAr ? 'موجود مسبقاً — سيتم تحديثه وإظهاره ككارت أزرق نشط في المستورد' : 'Already Active — will update & link as Blue Active card'}">🔵 ${isAr ? 'نشط (موجود)' : 'Active (Exists)'}</span>`
       : `<span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}</span>`;
 
     const refillBadge = r._inWindow
@@ -3359,6 +3483,8 @@ async function confirmImportRows() {
   let added = 0;
   let updated = 0;
   const recordsToPersist = [];
+  const newIds = [];
+  const linkedActiveIds = [];
 
   for (const r of chosen) {
     if (r._exists && r._existingId) {
@@ -3375,8 +3501,9 @@ async function confirmImportRows() {
         existing.nextRefillDate = r.nextRefillDate || existing.nextRefillDate;
         if (r.drugsList && r.drugsList.length) existing.drugsList = r.drugsList;
         if (r.generalNote) existing.generalNote = r.generalNote;
-        existing.imported = true;
+        // Keep existing.imported untouched so original Active/Overdue/Due Today record stays safe
         recordsToPersist.push(existing);
+        linkedActiveIds.push(existing.id);
         updated++;
         continue;
       }
@@ -3403,6 +3530,7 @@ async function confirmImportRows() {
     };
     patients.unshift(rec);
     recordsToPersist.push(rec);
+    newIds.push(rec.id);
     added++;
   }
 
@@ -3449,7 +3577,7 @@ async function confirmImportRows() {
     hideImportLoaderOverlay();
   }
 
-  recordImportBatch(pendingImportFileName || 'Import.xlsx', recordsToPersist.map(r => r.id), added, updated);
+  recordImportBatch(pendingImportFileName || 'Import.xlsx', newIds, linkedActiveIds, added, updated);
 
   cancelImportPreview();
   refreshAllViews();
@@ -3486,8 +3614,8 @@ function formatDateTimeMinute(dateObj) {
   return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
 }
 
-function recordImportBatch(fileName, ids, added, updated) {
-  if (!ids || !ids.length) return;
+function recordImportBatch(fileName, newIds, linkedActiveIds, added, updated) {
+  if ((!newIds || !newIds.length) && (!linkedActiveIds || !linkedActiveIds.length)) return;
   const now = new Date();
   const batches = getImportBatches();
   batches.unshift({
@@ -3497,7 +3625,8 @@ function recordImportBatch(fileName, ids, added, updated) {
     uploadedAtFormatted: formatDateTimeMinute(now),
     added,
     updated,
-    ids
+    newIds: newIds || [],
+    linkedActiveIds: linkedActiveIds || []
   });
   saveImportBatches(batches);
 }
@@ -3512,14 +3641,20 @@ function renderImportBatches() {
 
   // Filter batches to those that still have at least 1 record in patients
   const activeBatches = savedBatches
-    .map(b => ({
-      ...b,
-      activeIds: (b.ids || []).filter(id => existingIds.has(id))
-    }))
-    .filter(b => b.activeIds.length > 0);
+    .map(b => {
+      const activeNewIds = (b.newIds || b.ids || []).filter(id => existingIds.has(id));
+      const activeLinkedIds = (b.linkedActiveIds || []).filter(id => existingIds.has(id));
+      return {
+        ...b,
+        activeNewIds,
+        activeLinkedIds,
+        totalCount: activeNewIds.length + activeLinkedIds.length
+      };
+    })
+    .filter(b => b.totalCount > 0);
 
   // Fallback: group any imported=true records not covered by savedBatches by createdAt minute
-  const coveredIds = new Set(activeBatches.flatMap(b => b.activeIds));
+  const coveredIds = new Set(activeBatches.flatMap(b => b.activeNewIds));
   const orphanImported = patients.filter(p => p.imported && !coveredIds.has(p.id));
   if (orphanImported.length > 0) {
     const byMin = new Map();
@@ -3534,7 +3669,9 @@ function renderImportBatches() {
         batchId: `AUTO_${minLabel}`,
         fileName: isAr ? 'ملف مستورد' : 'Imported File',
         uploadedAtFormatted: minLabel,
-        activeIds: ids,
+        activeNewIds: ids,
+        activeLinkedIds: [],
+        totalCount: ids.length,
         isAuto: true
       });
     }
@@ -3545,9 +3682,12 @@ function renderImportBatches() {
     return;
   }
 
-  window._renderedImportBatches = {};
+  window._renderedImportBatches = window._renderedImportBatches || {};
   activeBatches.forEach(b => {
-    window._renderedImportBatches[b.batchId] = b.activeIds;
+    window._renderedImportBatches[b.batchId] = {
+      newIds: b.activeNewIds,
+      linkedActiveIds: b.activeLinkedIds
+    };
   });
 
   const rowsHtml = activeBatches.map(b => `
@@ -3557,15 +3697,16 @@ function renderImportBatches() {
           <i class="fa-solid fa-file-excel"></i>
         </div>
         <div>
-          <div style="font-weight:800; color:#0f172a; font-size:0.88rem;">${escapeHtml(b.fileName)}</div>
-          <div style="font-size:0.76rem; color:#64748b; display:flex; flex-wrap:wrap; gap:8px; margin-top:2px;">
+          <div style="font-weight:900; color:#0f172a; font-size:0.9rem;">${escapeHtml(b.fileName)}</div>
+          <div style="font-size:0.78rem; color:#475569; display:flex; flex-wrap:wrap; gap:8px; margin-top:3px; font-weight:700;">
             <span><i class="fa-regular fa-clock"></i> ${escapeHtml(b.uploadedAtFormatted)}</span>
-            <span class="badge badge-emerald" style="font-size:0.7rem;">${b.activeIds.length} ${isAr ? 'سجل' : 'records'}</span>
+            <span class="badge badge-emerald" style="font-size:0.7rem;">🆕 ${b.activeNewIds.length} ${isAr ? 'جديد' : 'New'}</span>
+            ${b.activeLinkedIds.length ? `<span class="badge" style="background:#dbeafe; color:#1d4ed8; font-size:0.7rem;">🔵 ${b.activeLinkedIds.length} ${isAr ? 'نشط' : 'Active'}</span>` : ''}
           </div>
         </div>
       </div>
       <button type="button" class="btn btn-sm btn-danger" onclick="deleteImportBatch('${escapeAttr(b.batchId)}')">
-        <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح هذا الباتش' : 'Delete Batch'}
+        <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح الباتش (الجديد فقط)' : 'Delete Batch (New Only)'}
       </button>
     </div>
   `).join('');
@@ -3586,37 +3727,40 @@ function renderImportBatches() {
 }
 
 async function deleteImportBatch(batchId) {
-  const ids = window._renderedImportBatches?.[batchId] || [];
-  if (!Array.isArray(ids) || !ids.length) return;
+  const entry = window._renderedImportBatches?.[batchId];
+  const newIds = Array.isArray(entry) ? entry : (entry?.newIds || []);
+  const linkedCount = Array.isArray(entry) ? 0 : (entry?.linkedActiveIds?.length || 0);
+  if (!newIds.length && !linkedCount) return;
+
   const isAr = currentLang === 'ar';
-  const ok = await showCssArtConfirm(
-    isAr ? 'تأكيد مسح الباتش' : 'Confirm Batch Delete',
-    isAr
-      ? `هل تريد حذف هذا الباتش بالكامل (${ids.length} سجل)؟ باقي البيانات لن تتأثر.`
-      : `Delete this import batch (${ids.length} records)? Other data will stay untouched.`
-  );
+  const msg = isAr
+    ? `سيتم حذف ${newIds.length} سجل جديد فقط من هذا الباتش نهائياً.${linkedCount ? ` السجلات النشطة (${linkedCount} كارت أزرق) لن تُحذف من بياناتك الأصلية.` : ''}`
+    : `This will permanently delete ${newIds.length} new records from this batch.${linkedCount ? ` Existing Active records (${linkedCount} blue cards) will NOT be deleted.` : ''}`;
+
+  const ok = await showCssArtConfirm(isAr ? 'تأكيد مسح الباتش' : 'Confirm Batch Delete', msg);
   if (!ok) return;
 
-  showToast(isAr ? `⏳ جاري مسح ${ids.length} سجل...` : `⏳ Deleting ${ids.length} records...`);
+  if (newIds.length > 0) {
+    showToast(isAr ? `⏳ جاري مسح ${newIds.length} سجل جديد...` : `⏳ Deleting ${newIds.length} new records...`);
+    const idSet = new Set(newIds);
+    patients = patients.filter(p => !idSet.has(p.id));
 
-  const idSet = new Set(ids);
-  patients = patients.filter(p => !idSet.has(p.id));
-
-  if (supabaseClient) {
-    const chunks = [];
-    for (let i = 0; i < ids.length; i += 50) {
-      chunks.push(ids.slice(i, i + 50));
+    if (supabaseClient) {
+      const chunks = [];
+      for (let i = 0; i < newIds.length; i += 50) {
+        chunks.push(newIds.slice(i, i + 50));
+      }
+      await Promise.all(
+        chunks.map(chunk => supabaseClient.from('mirs_patients').delete().in('id', chunk))
+      );
     }
-    await Promise.all(
-      chunks.map(chunk => supabaseClient.from('mirs_patients').delete().in('id', chunk))
-    );
   }
 
   const remainingBatches = getImportBatches().filter(b => b.batchId !== batchId);
   saveImportBatches(remainingBatches);
 
   refreshAllViews();
-  showToast(isAr ? `🗑️ تم مسح الباتش (${ids.length} سجل)` : `🗑️ Deleted batch (${ids.length} records)`);
+  showToast(isAr ? `🗑️ تم مسح الباتش (${newIds.length} سجل جديد) والحفاظ على النشط` : `🗑️ Deleted ${newIds.length} new records (Active kept safe)`);
 }
 
 function openDeleteAllModal() {

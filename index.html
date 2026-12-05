@@ -470,6 +470,12 @@
 
           <div class="form-group" style="margin-bottom: 16px;">
             <label class="form-label" data-i18n="lblNotes">General Notes</label>
+            <div class="note-presets-bar">
+              <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('generalNote', 'Rejected')">❌ Rejected</button>
+              <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('generalNote', 'Rejected Milk')">🥛 Rejected Milk</button>
+              <button type="button" class="note-preset-chip" onclick="appendNotePreset('generalNote', 'Insulin Sensor')">📟 Insulin Sensor</button>
+              <button type="button" class="note-preset-chip" onclick="appendNotePreset('generalNote', 'Insulin Pump')">💉 Insulin Pump</button>
+            </div>
             <textarea id="generalNote" class="form-textarea bidi-text" rows="2" placeholder="Pharmacist notes..." data-i18n-placeholder="phNotes"></textarea>
           </div>
 
@@ -1323,6 +1329,12 @@
           </div>
           <div class="form-group">
             <label class="form-label" data-i18n="lblNotes">General Notes</label>
+            <div class="note-presets-bar">
+              <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('qqpGeneralNote', 'Rejected')">❌ Rejected</button>
+              <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('qqpGeneralNote', 'Rejected Milk')">🥛 Rejected Milk</button>
+              <button type="button" class="note-preset-chip" onclick="appendNotePreset('qqpGeneralNote', 'Insulin Sensor')">📟 Insulin Sensor</button>
+              <button type="button" class="note-preset-chip" onclick="appendNotePreset('qqpGeneralNote', 'Insulin Pump')">💉 Insulin Pump</button>
+            </div>
             <input type="text" id="qqpGeneralNote" class="form-input bidi-text" placeholder="Pharmacist notes..." data-i18n-placeholder="phNotes" />
           </div>
           <div class="form-group" style="grid-column: 1 / -1;">
