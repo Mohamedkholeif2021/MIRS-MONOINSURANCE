@@ -1003,10 +1003,8 @@ function mapDbPatient(row) {
   };
 }
 
-async function persistPatient(p) {
-  if (!currentUser || !supabaseClient) return;
-
-  const payload = {
+function buildPatientPayload(p) {
+  return {
     id: p.id,
     pharmacy_id: currentUser.id,
     national_id: p.nationalId,
@@ -1038,7 +1036,18 @@ async function persistPatient(p) {
     is_blocked: !!p.isBlocked,
     updated_at: new Date().toISOString()
   };
-  await supabaseClient.from('mirs_patients').upsert(payload, { onConflict: 'id' });
+}
+
+async function persistPatient(p) {
+  if (!currentUser || !supabaseClient) return;
+  await supabaseClient.from('mirs_patients').upsert(buildPatientPayload(p), { onConflict: 'id' });
+}
+
+async function persistPatientsBatch(records) {
+  if (!currentUser || !supabaseClient || !records.length) return;
+  const payloads = records.map(buildPatientPayload);
+  const { error } = await supabaseClient.from('mirs_patients').upsert(payloads, { onConflict: 'id' });
+  if (error) throw error;
 }
 
 async function removePatientFromStorage(id) {
@@ -1728,6 +1737,7 @@ function refreshAllViews() {
   renderQueue();
   renderQrDataHub();
   renderHistoryTab();
+  if (typeof renderImportBatches === 'function') renderImportBatches();
 }
 
 function renderPatients() {
@@ -2954,7 +2964,7 @@ function buildImportRecords(rawRows) {
       // Skip summary/totals row (Row 2 in Excel) or rows without Approval # / valid Trx Date
       if (!apr || !dispDate) continue;
 
-      const nid = String(r['Membership ID'] || r['Nphies Member Id'] || '').trim() || '0000000000';
+      const nid = String(r['Membership ID'] || '').trim() || '0000000000';
       const name = String(r['Loyalty Name'] || '').trim() || String(r['Customer Name'] || '').trim();
       let phone = String(r['Loyalty Phone'] || '').trim();
       if (!phone) {
@@ -2962,7 +2972,7 @@ function buildImportRecords(rawRows) {
         if (/^(05|9665|\+9665)\d{7,}$/.test(rcpt)) phone = rcpt;
       }
       const company = String(r['Customer Name'] || r['Nphies Payer Code'] || '').trim();
-      const policy = String(r['Nphies Auth Id'] || r['Sub Document Type'] || '').trim();
+      const policy = String(r['Nphies Member Id'] || r['Sub Document Type'] || '').trim();
       const invoice = String(r['Receipt Number'] || '').trim();
       const staff = String(r['Staff Name'] || '').trim();
       const loc = String(r['Location'] || '').trim();
@@ -3175,6 +3185,72 @@ function cancelImportPreview() {
   if (box) box.innerHTML = '';
 }
 
+function showImportLoaderOverlay(totalCount) {
+  let el = document.getElementById('importLoaderOverlay');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'importLoaderOverlay';
+    el.className = 'import-loader-overlay';
+    document.body.appendChild(el);
+  }
+  const isAr = currentLang === 'ar';
+  el.innerHTML = `
+    <div class="import-loader-card">
+      <div class="css-art-import-stage">
+        <div class="css-art-excel-node">
+          <i class="fa-solid fa-file-excel" style="font-size:1.3rem; margin-bottom:2px;"></i>
+          XLSX
+        </div>
+        <div class="css-art-lanes">
+          <div class="css-art-lane"></div>
+          <div class="css-art-lane"></div>
+          <div class="css-art-lane"></div>
+          <div class="css-art-lane"></div>
+        </div>
+        <div class="css-art-db-node">
+          <div class="css-art-db-disc"></div>
+          <div class="css-art-db-disc"></div>
+          <div class="css-art-db-disc"></div>
+        </div>
+      </div>
+
+      <h3 style="color:#0f172a; font-weight:900; font-size:1.05rem; margin-bottom:4px;">
+        ${isAr ? 'جاري رفع وحفظ البيانات على 4 مسارات متوازية...' : 'Importing via 4 Parallel Tracks...'}
+      </h3>
+      <p id="importLoaderSub" style="font-size:0.82rem; color:#64748b; font-weight:600;">
+        0 / ${totalCount} (0%)
+      </p>
+
+      <div class="import-progress-wrap">
+        <div class="import-progress-bar" id="importProgressBar"></div>
+      </div>
+
+      <div class="import-tracks-grid">
+        <div class="import-track-pill active" id="importTrack0">⚡ Track 1</div>
+        <div class="import-track-pill active" id="importTrack1">⚡ Track 2</div>
+        <div class="import-track-pill active" id="importTrack2">⚡ Track 3</div>
+        <div class="import-track-pill active" id="importTrack3">⚡ Track 4</div>
+      </div>
+    </div>`;
+}
+
+function updateImportLoaderProgress(done, total, added, updated) {
+  const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 100;
+  const bar = document.getElementById('importProgressBar');
+  const sub = document.getElementById('importLoaderSub');
+  if (bar) bar.style.width = `${pct}%`;
+  if (sub) {
+    sub.textContent = currentLang === 'ar'
+      ? `${done} / ${total} (${pct}%) — جديد: ${added} | تحديث: ${updated}`
+      : `${done} / ${total} (${pct}%) — New: ${added} | Updated: ${updated}`;
+  }
+}
+
+function hideImportLoaderOverlay() {
+  const el = document.getElementById('importLoaderOverlay');
+  if (el) el.remove();
+}
+
 async function confirmImportRows() {
   const chosen = pendingImportRows.filter(r => r._selected);
   if (!chosen.length) {
@@ -3184,6 +3260,7 @@ async function confirmImportRows() {
 
   let added = 0;
   let updated = 0;
+  const recordsToPersist = [];
 
   for (const r of chosen) {
     if (r._exists && r._existingId) {
@@ -3201,7 +3278,7 @@ async function confirmImportRows() {
         if (r.drugsList && r.drugsList.length) existing.drugsList = r.drugsList;
         if (r.generalNote) existing.generalNote = r.generalNote;
         existing.imported = true;
-        await persistPatient(existing);
+        recordsToPersist.push(existing);
         updated++;
         continue;
       }
@@ -3227,9 +3304,54 @@ async function confirmImportRows() {
       createdAt: new Date().toISOString()
     };
     patients.unshift(rec);
-    await persistPatient(rec);
+    recordsToPersist.push(rec);
     added++;
   }
+
+  // Split into chunks of 10 and upload across 4 parallel worker tracks
+  const CHUNK_SIZE = 10;
+  const chunks = [];
+  for (let i = 0; i < recordsToPersist.length; i += CHUNK_SIZE) {
+    chunks.push(recordsToPersist.slice(i, i + CHUNK_SIZE));
+  }
+
+  showImportLoaderOverlay(recordsToPersist.length);
+  let processed = 0;
+  let chunkCursor = 0;
+
+  async function runTrack(trackIdx) {
+    const trackEl = document.getElementById(`importTrack${trackIdx}`);
+    while (chunkCursor < chunks.length) {
+      const idx = chunkCursor++;
+      const batch = chunks[idx];
+      if (trackEl) {
+        trackEl.className = 'import-track-pill active';
+        trackEl.textContent = `⚡ Track ${trackIdx + 1}`;
+      }
+      try {
+        await persistPatientsBatch(batch);
+      } catch (err) {
+        console.error(`Track ${trackIdx + 1} batch error:`, err);
+      }
+      processed += batch.length;
+      updateImportLoaderProgress(processed, recordsToPersist.length, added, updated);
+    }
+    if (trackEl) {
+      trackEl.className = 'import-track-pill done';
+      trackEl.textContent = `✅ Track ${trackIdx + 1}`;
+    }
+  }
+
+  try {
+    const workerCount = Math.min(4, Math.max(1, chunks.length));
+    await Promise.all(Array.from({ length: workerCount }, (_, i) => runTrack(i)));
+    updateImportLoaderProgress(recordsToPersist.length, recordsToPersist.length, added, updated);
+    await new Promise(res => setTimeout(res, 400));
+  } finally {
+    hideImportLoaderOverlay();
+  }
+
+  recordImportBatch(pendingImportFileName || 'Import.xlsx', recordsToPersist.map(r => r.id), added, updated);
 
   cancelImportPreview();
   refreshAllViews();
@@ -3238,6 +3360,206 @@ async function confirmImportRows() {
       ? `✅ تم إدخال ${added} سجل جديد وتحديث ${updated} سجل`
       : `✅ Imported ${added} new & updated ${updated} records`
   );
+}
+
+// ==================== Import Batches & Danger Zone ====================
+function getImportBatchesStorageKey() {
+  return `mirs_import_batches_${currentUser?.id || 'local'}`;
+}
+
+function getImportBatches() {
+  try {
+    const raw = localStorage.getItem(getImportBatchesStorageKey());
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveImportBatches(batches) {
+  try {
+    localStorage.setItem(getImportBatchesStorageKey(), JSON.stringify(batches));
+  } catch (_) {}
+}
+
+function formatDateTimeMinute(dateObj) {
+  const pad = n => String(n).padStart(2, '0');
+  return `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+}
+
+function recordImportBatch(fileName, ids, added, updated) {
+  if (!ids || !ids.length) return;
+  const now = new Date();
+  const batches = getImportBatches();
+  batches.unshift({
+    batchId: `B_${now.getTime()}`,
+    fileName,
+    uploadedAt: now.toISOString(),
+    uploadedAtFormatted: formatDateTimeMinute(now),
+    added,
+    updated,
+    ids
+  });
+  saveImportBatches(batches);
+}
+
+function renderImportBatches() {
+  const box = document.getElementById('importBatchesBox');
+  if (!box) return;
+  const isAr = currentLang === 'ar';
+
+  const savedBatches = getImportBatches();
+  const existingIds = new Set(patients.map(p => p.id));
+
+  // Filter batches to those that still have at least 1 record in patients
+  const activeBatches = savedBatches
+    .map(b => ({
+      ...b,
+      activeIds: (b.ids || []).filter(id => existingIds.has(id))
+    }))
+    .filter(b => b.activeIds.length > 0);
+
+  // Fallback: group any imported=true records not covered by savedBatches by createdAt minute
+  const coveredIds = new Set(activeBatches.flatMap(b => b.activeIds));
+  const orphanImported = patients.filter(p => p.imported && !coveredIds.has(p.id));
+  if (orphanImported.length > 0) {
+    const byMin = new Map();
+    for (const p of orphanImported) {
+      const d = p.createdAt ? new Date(p.createdAt) : new Date();
+      const label = isNaN(d.getTime()) ? 'Imported' : formatDateTimeMinute(d);
+      if (!byMin.has(label)) byMin.set(label, []);
+      byMin.get(label).push(p.id);
+    }
+    for (const [minLabel, ids] of byMin.entries()) {
+      activeBatches.push({
+        batchId: `AUTO_${minLabel}`,
+        fileName: isAr ? 'ملف مستورد' : 'Imported File',
+        uploadedAtFormatted: minLabel,
+        activeIds: ids,
+        isAuto: true
+      });
+    }
+  }
+
+  if (activeBatches.length === 0) {
+    box.innerHTML = '';
+    return;
+  }
+
+  const rowsHtml = activeBatches.map(b => `
+    <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0;">
+      <div style="display:flex; align-items:center; gap:10px; min-width:220px;">
+        <div style="width:38px; height:38px; border-radius:10px; background:#ecfdf5; color:#059669; display:flex; align-items:center; justify-content:center; font-size:1.1rem; flex-shrink:0;">
+          <i class="fa-solid fa-file-excel"></i>
+        </div>
+        <div>
+          <div style="font-weight:800; color:#0f172a; font-size:0.88rem;">${escapeHtml(b.fileName)}</div>
+          <div style="font-size:0.76rem; color:#64748b; display:flex; flex-wrap:wrap; gap:8px; margin-top:2px;">
+            <span><i class="fa-regular fa-clock"></i> ${escapeHtml(b.uploadedAtFormatted)}</span>
+            <span class="badge badge-emerald" style="font-size:0.7rem;">${b.activeIds.length} ${isAr ? 'سجل' : 'records'}</span>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm btn-danger" onclick="deleteImportBatch('${escapeHtml(b.batchId)}', ${JSON.stringify(b.activeIds).replace(/"/g, '&quot;')})">
+        <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح هذا الباتش' : 'Delete Batch'}
+      </button>
+    </div>
+  `).join('');
+
+  box.innerHTML = `
+    <div class="card" style="border:1.5px solid #cbd5e1; background:#ffffff; margin-bottom:0;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+        <h4 style="color:#0f172a; font-weight:900; margin:0;">
+          <i class="fa-solid fa-layer-group" style="color:#4f46e5;"></i>
+          ${isAr ? 'سجل باتشات الاستيراد (حذف كل ملف على حدة)' : 'Imported Batches History (Per-File Delete)'}
+        </h4>
+        <span class="badge" style="background:#e2e8f0; color:#0f172a;">${activeBatches.length} ${isAr ? 'باتش' : 'Batches'}</span>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px;">
+        ${rowsHtml}
+      </div>
+    </div>`;
+}
+
+async function deleteImportBatch(batchId, ids) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  const isAr = currentLang === 'ar';
+  const ok = await showConfirmModal(
+    isAr
+      ? `هل تريد حذف هذا الباتش بالكامل (${ids.length} سجل)؟ باقي البيانات لن تتأثر.`
+      : `Delete this import batch (${ids.length} records)? Other data will stay untouched.`
+  );
+  if (!ok) return;
+
+  const idSet = new Set(ids);
+  patients = patients.filter(p => !idSet.has(p.id));
+
+  if (supabaseClient) {
+    // Delete in chunks of 50 to avoid URL length limits
+    for (let i = 0; i < ids.length; i += 50) {
+      const chunk = ids.slice(i, i + 50);
+      await supabaseClient.from('mirs_patients').delete().in('id', chunk);
+    }
+  }
+
+  const remainingBatches = getImportBatches().filter(b => b.batchId !== batchId);
+  saveImportBatches(remainingBatches);
+
+  refreshAllViews();
+  showToast(isAr ? `🗑️ تم مسح الباتش (${ids.length} سجل)` : `🗑️ Deleted batch (${ids.length} records)`);
+}
+
+function openDeleteAllModal() {
+  const modal = document.getElementById('deleteAllModal');
+  const input = document.getElementById('deleteAllConfirmInput');
+  const btn = document.getElementById('deleteAllExecBtn');
+  if (!modal || !input || !btn) return;
+  input.value = '';
+  btn.disabled = true;
+  btn.style.opacity = '0.5';
+  modal.style.display = 'flex';
+  setTimeout(() => input.focus(), 50);
+}
+
+function closeDeleteAllModal() {
+  const modal = document.getElementById('deleteAllModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function onDeleteAllInput() {
+  const input = document.getElementById('deleteAllConfirmInput');
+  const btn = document.getElementById('deleteAllExecBtn');
+  if (!input || !btn) return;
+  const val = input.value.trim().toUpperCase();
+  const valid = val === 'DELETE ALL DATA' || input.value.trim() === 'ديليت اول داتا';
+  btn.disabled = !valid;
+  btn.style.opacity = valid ? '1' : '0.5';
+}
+
+async function confirmDeleteAllData() {
+  const isAr = currentLang === 'ar';
+  const btn = document.getElementById('deleteAllExecBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    if (supabaseClient && currentUser) {
+      const { error } = await supabaseClient
+        .from('mirs_patients')
+        .delete()
+        .eq('pharmacy_id', currentUser.id);
+      if (error) throw error;
+    }
+    patients = [];
+    saveImportBatches([]);
+    closeDeleteAllModal();
+    refreshAllViews();
+    showToast(isAr ? '🗑️ تم مسح كل البيانات من الباك إند بنجاح' : '🗑️ All backend data deleted successfully');
+  } catch (err) {
+    console.error('Delete all error:', err);
+    showToast(isAr ? '❌ خطأ أثناء مسح البيانات' : '❌ Error deleting backend data');
+    if (btn) btn.disabled = false;
+  }
 }
 
 function exportDataExcel() {

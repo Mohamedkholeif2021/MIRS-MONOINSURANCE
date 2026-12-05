@@ -607,8 +607,50 @@
           </div>
         </div>
         <div id="importPreviewBox" style="margin-top:18px;"></div>
+
+        <!-- Import Batches History (Per-File Delete) -->
+        <div id="importBatchesBox" style="margin-top:18px;"></div>
+
+        <!-- Danger Zone: Delete All Backend Data -->
+        <div class="card" style="margin-top:18px; background:#fef2f2; border:1.5px solid #fecaca; margin-bottom:0;">
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;">
+            <div>
+              <h4 style="color:#991b1b; font-weight:900; margin-bottom:4px;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <span data-i18n="dangerZoneTitle">Danger Zone — Clear Backend Data</span>
+              </h4>
+              <p style="font-size:0.8rem; color:#7f1d1d; margin:0;">
+                <span data-i18n="dangerZoneSub">Permanently delete all patient &amp; refill records from the database. Requires typing confirmation.</span>
+              </p>
+            </div>
+            <button type="button" class="btn btn-danger" onclick="openDeleteAllModal()">
+              <i class="fa-solid fa-trash-can"></i>
+              <span data-i18n="btnDeleteAllData">Delete All Data</span>
+            </button>
+          </div>
+        </div>
       </div>
     </section>
+
+    <!-- Delete All Data Confirmation Modal -->
+    <div id="deleteAllModal" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.75); backdrop-filter:blur(6px); z-index:9998; align-items:center; justify-content:center; padding:16px;">
+      <div class="card" style="width:min(100%, 440px); border:2px solid #fca5a5; margin:0;">
+        <h3 style="color:#991b1b; font-weight:900; margin-bottom:8px;">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <span id="deleteAllModalTitle">Confirm Delete All Data</span>
+        </h3>
+        <p id="deleteAllModalDesc" style="font-size:0.85rem; color:#475569; margin-bottom:12px; line-height:1.5;">
+          This will permanently erase all insurance records from the backend. Type <strong style="color:#b91c1c;">DELETE ALL DATA</strong> below to confirm:
+        </p>
+        <input type="text" id="deleteAllConfirmInput" class="form-input" placeholder="DELETE ALL DATA" oninput="onDeleteAllInput()" style="margin-bottom:14px; border-color:#fca5a5;" />
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="btn btn-outline" onclick="closeDeleteAllModal()">Cancel</button>
+          <button type="button" id="deleteAllExecBtn" class="btn btn-danger" onclick="confirmDeleteAllData()" disabled style="opacity:0.5;">
+            <i class="fa-solid fa-trash"></i> Delete Everything
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- TAB 4.5: Grouped QR Data Hub (Permanent Archive with Product Images & Multi-Invoice per ID) -->
     <section id="qrdata-tab" class="tab-content">
