@@ -1837,9 +1837,9 @@ function renderPatients() {
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               ${getInsuranceCompanyLogoHtml(p.insuranceCompany, 26)}
-              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:155px; background:rgba(255,255,255,0.88);"
+              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" autocomplete="off" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:155px; background:rgba(255,255,255,0.88);"
                      placeholder="${t('phCompany')}" value="${escapeAttr(p.insuranceCompany || '')}"
-                     onfocus="renderCardCompChips('${p.id}')" oninput="renderCardCompChips('${p.id}'); markCardDirty('${p.id}');" />
+                     onfocus="openPremiumCompanyDropdown(this)" oninput="openPremiumCompanyDropdown(this); markCardDirty('${p.id}');" />
               <span class="badge ${pol.badgeClass}">${pol.label}</span>
               <button type="button" class="btn btn-sm btn-primary" style="padding:2px 8px; font-size:0.72rem;" onclick="checkPatientPolicyFromCard('${p.id}')" title="${t('btnCheckPolicy')}">
                 <i class="fa-solid fa-shield-halved"></i> ${t('btnCheckPolicy')}
@@ -3649,25 +3649,25 @@ function executeThermalModalPrint() {
 }
 
 
-// ==================== 19. Saudi Insurance Companies + Brand Logos ====================
+// ==================== 19. Saudi & Bahrain Insurance Companies + Brand Logos + Premium Combobox ====================
 const INSURANCE_BRAND_META = [
   { key: /bupa|بوبا/i, code: 'BUPA', bg: '#0079c8', fg: '#ffffff' },
-  { key: /tawuniya|التعاونية/i, code: 'TAW', bg: '#15803d', fg: '#ffffff' },
+  { key: /tawuniya|tawunyia|التعاونية/i, code: 'TAW', bg: '#15803d', fg: '#ffffff' },
   { key: /medgulf|ميدغلف/i, code: 'MEDG', bg: '#1d4ed8', fg: '#ffffff' },
-  { key: /rajhi|الراجحي/i, code: 'RAJ', bg: '#1e3a8a', fg: '#fde047' },
+  { key: /rajhi|takaful|الراجحي|تكافل/i, code: 'TAK', bg: '#1e3a8a', fg: '#fde047' },
   { key: /saico|سايكو|العربية السعودية للتأمين/i, code: 'SAICO', bg: '#16a34a', fg: '#ffffff' },
-  { key: /gig|الخليج للتأمين/i, code: 'GIG', bg: '#312e81', fg: '#fb923c' },
+  { key: /gig|axa|الخليج للتأمين/i, code: 'GIG', bg: '#312e81', fg: '#fb923c' },
   { key: /walaa|ولاء/i, code: 'WALAA', bg: '#0284c7', fg: '#ffffff' },
   { key: /malath|ملاذ/i, code: 'MAL', bg: '#0f766e', fg: '#ffffff' },
-  { key: /etihad|الاتحاد/i, code: 'ETIHAD', bg: '#b45309', fg: '#ffffff' },
+  { key: /etihad|tradeunion|الاتحاد/i, code: 'ETIHAD', bg: '#b45309', fg: '#ffffff' },
   { key: /wataniya|الوطنية/i, code: 'WAT', bg: '#047857', fg: '#ffffff' },
-  { key: /arabian shield|الدرع/i, code: 'SHLD', bg: '#7c2d12', fg: '#ffffff' },
+  { key: /arabian\s*shield|arabianshield|الدرع/i, code: 'SHLD', bg: '#7c2d12', fg: '#ffffff' },
   { key: /alinma|الإنماء/i, code: 'INMA', bg: '#4338ca', fg: '#ffffff' },
   { key: /salama|سلامة/i, code: 'SAL', bg: '#059669', fg: '#ffffff' },
-  { key: /gulf union|اتحاد الخليج/i, code: 'GUA', bg: '#1e40af', fg: '#ffffff' },
+  { key: /gulf\s*union|gulfunion|اتحاد الخليج/i, code: 'GUA', bg: '#1e40af', fg: '#ffffff' },
   { key: /acig|أسيج/i, code: 'ACIG', bg: '#9333ea', fg: '#ffffff' },
   { key: /buruj|بروج/i, code: 'BRJ', bg: '#b91c1c', fg: '#ffffff' },
-  { key: /sagr|الصقر/i, code: 'SAGR', bg: '#0369a1', fg: '#ffffff' },
+  { key: /sagr|sag|الصقر/i, code: 'SAGR', bg: '#0369a1', fg: '#ffffff' },
   { key: /liva|ليفا/i, code: 'LIVA', bg: '#ea580c', fg: '#ffffff' },
   { key: /mutakamela|متكاملة/i, code: 'MUT', bg: '#0f172a', fg: '#38bdf8' },
   { key: /chubb|تشب/i, code: 'CHUBB', bg: '#be185d', fg: '#ffffff' },
@@ -3676,7 +3676,11 @@ const INSURANCE_BRAND_META = [
   { key: /amana|أمانة/i, code: 'AMANA', bg: '#15803d', fg: '#ffffff' },
   { key: /allianz|أليانز/i, code: 'ALZ', bg: '#003781', fg: '#ffffff' },
   { key: /alamiya|العالمية/i, code: 'ALM', bg: '#4f46e5', fg: '#ffffff' },
-  { key: /globemed|غلوب/i, code: 'GMED', bg: '#0284c7', fg: '#ffffff' }
+  { key: /globemed|غلوب/i, code: 'GMED', bg: '#0284c7', fg: '#ffffff' },
+  { key: /nextcare|نكست/i, code: 'NEXT', bg: '#7c3aed', fg: '#ffffff' },
+  { key: /tcs|cigna|ggi/i, code: 'TCS', bg: '#0f172a', fg: '#fb923c' },
+  { key: /udawi/i, code: 'UDAWI', bg: '#0d9488', fg: '#ffffff' },
+  { key: /gosi|التأمينات/i, code: 'GOSI', bg: '#065f46', fg: '#ffffff' }
 ];
 
 function getInsuranceCompanyLogoHtml(companyName, size = 26) {
@@ -3690,34 +3694,135 @@ function getInsuranceCompanyLogoHtml(companyName, size = 26) {
   return `<span class="ins-company-logo-badge" title="${escapeAttr(name)}" style="min-width:${size}px; height:${size}px; padding:0 5px; background:${bg}; color:${fg}; font-size:${fontSize}px;">${escapeHtml(code)}</span>`;
 }
 
-const CHI_INSURANCE_COMPANIES = [
-  'Bupa Arabia (بوبا العربية)',
-  'Tawuniya (التعاونية)',
-  'MedGulf (ميدغلف)',
-  'Al Rajhi Takaful (تكافل الراجحي)',
-  'SAICO (سايكو)',
-  'GIG (مجموعة الخليج للتأمين)',
-  'Walaa (ولاء للتأمين)',
-  'Malath (ملاذ للتأمين)',
-  'Al-Etihad (الاتحاد للتأمين)',
-  'Wataniya (الوطنية للتأمين)',
-  'Arabian Shield (الدرع العربي)',
-  'Alinma Tokio Marine (الإنماء طوكيو)',
-  'Salama (سلامة للتأمين)',
-  'Gulf Union Al Ahlia (اتحاد الخليج)',
-  'ACIG (أسيج للتأمين)',
-  'Buruj (بروج للتأمين)',
-  'Al-Sagr (الصقر للتأمين)',
-  'LIVA (ليفا للتأمين)',
-  'Mutakamela (متكاملة)',
-  'Chubb Arabia (تشب)',
-  'UCA (المتحدة للتأمين)',
-  'Saudi Enaya (عناية السعودية)',
-  'Amana Cooperative (أمانة للتأمين)',
-  'Allianz Saudi Fransi (أليانز)',
-  'Al-Alamiya (العالمية للتأمين)',
-  'GlobeMed (غلوب ميد)'
+const INSURANCE_COMPANY_GROUPS = [
+  {
+    labelEn: 'Saudi Arabia (KSA)',
+    labelAr: 'المملكة العربية السعودية',
+    items: [
+      'Bupa Arabia (بوبا العربية)',
+      'Tawuniya (التعاونية)',
+      'Al Rajhi Takaful (تكافل الراجحي)',
+      'MedGulf (ميدغلف)',
+      'SAICO (سايكو)',
+      'GIG (Previously AXA) (مجموعة الخليج للتأمين)',
+      'Malath (ملاذ للتأمين)',
+      'Gulf Union Al Ahlia (اتحاد الخليج الأهلية)',
+      'Walaa (ولاء للتأمين)',
+      'Al-Etihad (الاتحاد للتأمين)',
+      'Wataniya (الوطنية للتأمين)',
+      'Arabian Shield (الدرع العربي)',
+      'Alinma Tokio Marine (الإنماء طوكيو)',
+      'Salama (سلامة للتأمين)',
+      'ACIG (أسيج للتأمين)',
+      'Buruj (بروج للتأمين)',
+      'Al-Sagr (الصقر للتأمين)',
+      'LIVA (ليفا للتأمين)',
+      'Mutakamela (متكاملة)',
+      'Chubb Arabia (تشب)',
+      'UCA (المتحدة للتأمين)',
+      'Saudi Enaya (عناية السعودية)',
+      'Amana Cooperative (أمانة للتأمين)',
+      'Allianz Saudi Fransi (أليانز)',
+      'Al-Alamiya (العالمية للتأمين)',
+      'Udawi',
+      'GOSI',
+      'Nextcare (Allianz)',
+      'Nextcare (Al Jazeera)',
+      'Nextcare (Walaa)',
+      'Globemed (Arabia)',
+      'Globemed (Amana)',
+      'Globemed (Al Jazeera)',
+      'Globemed (Saudi Enaya)',
+      'Globemed (ALLIANZ)',
+      'Globemed (Walaa)',
+      'Globemed (SALAMA)',
+      'TCS (Cigna)',
+      'TCS (GGI)',
+      'TCS (Al Sagr)',
+      'TCS (Buruj)',
+      'TCS (ACIG)',
+      'TCS (UCA)',
+      'TCS (TradeUnion)',
+      'TCS (ArabianShield)'
+    ]
+  }
 ];
+
+const CHI_INSURANCE_COMPANIES = INSURANCE_COMPANY_GROUPS.flatMap(g => g.items);
+
+let _activeInsDropdownInput = null;
+function getOrCreatePremiumCompanyDropdown() {
+  let dd = document.getElementById('insPremiumDropdown');
+  if (!dd) {
+    dd = document.createElement('div');
+    dd.id = 'insPremiumDropdown';
+    dd.className = 'ins-premium-dropdown';
+    document.body.appendChild(dd);
+  }
+  return dd;
+}
+
+function openPremiumCompanyDropdown(inputEl) {
+  if (!inputEl) return;
+  _activeInsDropdownInput = inputEl;
+  const dd = getOrCreatePremiumCompanyDropdown();
+  const q = (inputEl.value || '').trim().toLowerCase();
+
+  let html = '';
+  for (const grp of INSURANCE_COMPANY_GROUPS) {
+    const hits = grp.items.filter(name => !q || name.toLowerCase().includes(q));
+    if (hits.length === 0) continue;
+    html += `<div class="ins-dd-group-lbl">${currentLang === 'ar' ? grp.labelAr : grp.labelEn}</div>`;
+    html += hits.map(name => `
+      <div class="ins-dd-item" onmousedown="event.preventDefault(); selectPremiumCompany('${escapeAttr(name)}')">
+        <div class="ins-dd-item-left">
+          ${getInsuranceCompanyLogoHtml(name, 22)}
+          <span class="name bidi-text">${escapeHtml(name)}</span>
+        </div>
+      </div>`).join('');
+  }
+
+  if (!html) {
+    dd.classList.remove('open');
+    return;
+  }
+
+  dd.innerHTML = html;
+  const rect = inputEl.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  const ddWidth = Math.max(rect.width, 260);
+  dd.style.width = `${Math.min(ddWidth, window.innerWidth - 20)}px`;
+  dd.style.left = `${Math.max(10, Math.min(rect.left, window.innerWidth - ddWidth - 10))}px`;
+  if (spaceBelow < 220 && rect.top > 240) {
+    dd.style.top = 'auto';
+    dd.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+  } else {
+    dd.style.bottom = 'auto';
+    dd.style.top = `${rect.bottom + 4}px`;
+  }
+  dd.classList.add('open');
+}
+
+function selectPremiumCompany(name) {
+  if (_activeInsDropdownInput) {
+    _activeInsDropdownInput.value = name;
+    _activeInsDropdownInput.dispatchEvent(new Event('input', { bubbles: true }));
+    _activeInsDropdownInput.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  closePremiumCompanyDropdown();
+}
+
+function closePremiumCompanyDropdown() {
+  const dd = document.getElementById('insPremiumDropdown');
+  if (dd) dd.classList.remove('open');
+}
+
+document.addEventListener('mousedown', (e) => {
+  const dd = document.getElementById('insPremiumDropdown');
+  if (!dd || !dd.classList.contains('open')) return;
+  if (dd.contains(e.target) || e.target === _activeInsDropdownInput) return;
+  closePremiumCompanyDropdown();
+});
 
 function renderCompanyChips(patientId) {
   const input = document.getElementById(`ie-comp-${patientId}`);
