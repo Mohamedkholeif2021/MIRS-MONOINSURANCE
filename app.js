@@ -1753,7 +1753,7 @@ function renderPatients() {
 
   const filtered = patients.filter(p => {
     if (q) {
-      const hay = `${p.nationalId} ${p.patientName} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany} ${p.phoneNumber}`.toLowerCase();
+      const hay = `${p.nationalId} ${p.patientName} ${p.approvalNumber} ${p.policyNumber} ${p.invoiceNumber} ${p.insuranceCompany} ${p.phoneNumber}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     if (fComp && (p.insuranceCompany || '').trim().toLowerCase() !== fComp) return false;
@@ -1818,17 +1818,22 @@ function renderPatients() {
           </div>
         </div>
 
-        <!-- Box 1: Distinct Editable Approval vs Policy Badges (with 1-Click Copy) -->
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <!-- Box 1: Distinct Editable Approval / Policy / Invoice Pills (with 1-Click Copy) -->
+        <div class="card-codes-grid">
           <span class="apr-pill card-inline-field">
-            📋 ${t('lblAprShort')}
+            <span>📋 ${t('lblAprShort')}</span>
             <input type="text" id="card-apr-${p.id}" value="${escapeAttr(p.approvalNumber || '')}" placeholder="—" oninput="markCardDirty('${p.id}')" />
             <span class="copy-chip-btn" onclick="copyTextToClipboard(document.getElementById('card-apr-${p.id}').value)" title="${t('btnCopy')}">📋</span>
           </span>
           <span class="pol-pill card-inline-field">
-            🛡️ ${t('lblPolShort')}
+            <span>🛡️ ${t('lblPolShort')}</span>
             <input type="text" id="card-pol-${p.id}" value="${escapeAttr(p.policyNumber || '')}" placeholder="—" oninput="markCardDirty('${p.id}')" />
             <span class="copy-chip-btn" onclick="copyTextToClipboard(document.getElementById('card-pol-${p.id}').value)" title="${t('btnCopy')}">📋</span>
+          </span>
+          <span class="inv-pill card-inline-field">
+            <span>🧾 ${t('lblInvShort')}</span>
+            <input type="text" id="card-inv-${p.id}" value="${escapeAttr(p.invoiceNumber || '')}" placeholder="—" oninput="markCardDirty('${p.id}')" />
+            <span class="copy-chip-btn" onclick="copyTextToClipboard(document.getElementById('card-inv-${p.id}').value)" title="${t('btnCopy')}">📋</span>
           </span>
         </div>
 
@@ -1925,7 +1930,8 @@ function renderPatients() {
             <input type="text" id="ie-id-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="${t('lblNationalId')}" value="${escapeAttr(p.nationalId || '')}" />
             <input type="text" id="ie-apr-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="${t('lblApproval')}" value="${escapeAttr(p.approvalNumber || '')}" />
             <input type="text" id="ie-pol-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="${t('lblPolicyNumber')}" value="${escapeAttr(p.policyNumber || '')}" />
-            <input type="text" id="ie-comp-${p.id}" class="form-input bidi-text" list="insuranceCompaniesList" style="padding:5px 8px; font-size:0.78rem;" placeholder="${t('lblCompany')}" value="${escapeAttr(p.insuranceCompany || '')}" onfocus="renderCompanyChips('${p.id}')" oninput="renderCompanyChips('${p.id}')" />
+            <input type="text" id="ie-inv-${p.id}" class="form-input ltr-code" style="padding:5px 8px; font-size:0.78rem;" placeholder="${t('lblInvoice')}" value="${escapeAttr(p.invoiceNumber || '')}" />
+            <input type="text" id="ie-comp-${p.id}" class="form-input bidi-text" autocomplete="off" style="padding:5px 8px; font-size:0.78rem;" placeholder="${t('lblCompany')}" value="${escapeAttr(p.insuranceCompany || '')}" onfocus="openPremiumCompanyDropdown(this)" oninput="openPremiumCompanyDropdown(this)" />
             <div id="ie-comp-sug-${p.id}" style="grid-column:span 2; display:flex; flex-wrap:wrap; gap:4px;"></div>
             <input type="date" id="ie-pstart-${p.id}" class="form-input" style="padding:5px 8px; font-size:0.78rem;" title="${t('lblPolicyStart')}" value="${p.policyStartDate || ''}" />
             <input type="date" id="ie-pend-${p.id}" class="form-input" style="padding:5px 8px; font-size:0.78rem;" title="${t('lblPolicyEnd')}" value="${p.policyEndDate || ''}" />
@@ -1936,30 +1942,31 @@ function renderPatients() {
           </div>
         </div>
 
-        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:auto; padding-top:6px; border-top:1px solid var(--border);">
-          <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}')">
-            <i class="fa-solid fa-people-line"></i> ${t('btnQueue')}
-          </button>
-          <button class="btn btn-sm btn-primary" onclick="checkPatientPolicyFromCard('${p.id}')" title="${t('btnCheckPolicy')}">
-            <i class="fa-solid fa-shield-halved"></i> ${t('btnCheckPolicy')}
-          </button>
-          <button class="btn btn-sm btn-primary" onclick="openDrugsManager('patient', '${p.id}')" title="${t('dmTitle')}">
-            💊 ${t('btnDrugs')} (${(p.drugsList || []).length})
-          </button>
-          <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
-            <i class="fa-solid fa-qrcode"></i> ${t('btnQR')}
-          </button>
-          <button class="btn btn-sm btn-outline" onclick="openAttachmentsModal('${p.id}')" title="${t('attHeader')}">
-            📎 ${t('btnFiles')} (${(attachmentsByPatient[p.id] || []).length})
-          </button>
-          <button class="btn btn-sm btn-outline" onclick="toggleCardInlineEdit('${p.id}')">✏️ ${t('btnEdit')}</button>
-          <button class="btn btn-sm btn-emerald" onclick="shareWhatsApp('${p.id}')">
-            <i class="fa-brands fa-whatsapp"></i>
-          </button>
-          <button class="btn btn-sm btn-outline" onclick="toggleBlockPatient('${p.id}')">
-            ${p.isBlocked ? t('btnUnblock') : t('btnBlock')}
-          </button>
-          <button class="btn btn-sm btn-danger" onclick="deletePatient('${p.id}')">✕</button>
+        <div class="card-actions-bar">
+          <div class="card-actions-group">
+            <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}')">
+              <i class="fa-solid fa-people-line"></i> ${t('btnQueue')}
+            </button>
+            <button class="btn btn-sm btn-primary" onclick="openDrugsManager('patient', '${p.id}')" title="${t('dmTitle')}">
+              💊 ${t('btnDrugs')} (${(p.drugsList || []).length})
+            </button>
+            <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
+              <i class="fa-solid fa-qrcode"></i> ${t('btnQR')}
+            </button>
+            <button class="btn btn-sm btn-outline" onclick="openAttachmentsModal('${p.id}')" title="${t('attHeader')}">
+              📎 ${t('btnFiles')} (${(attachmentsByPatient[p.id] || []).length})
+            </button>
+          </div>
+          <div class="card-actions-group">
+            <button class="btn btn-sm btn-outline" onclick="toggleCardInlineEdit('${p.id}')">✏️ ${t('btnEdit')}</button>
+            <button class="btn btn-sm btn-emerald" onclick="shareWhatsApp('${p.id}')" title="WhatsApp">
+              <i class="fa-brands fa-whatsapp"></i>
+            </button>
+            <button class="btn btn-sm btn-outline" onclick="toggleBlockPatient('${p.id}')">
+              ${p.isBlocked ? t('btnUnblock') : t('btnBlock')}
+            </button>
+            <button class="btn btn-sm btn-danger" onclick="deletePatient('${p.id}')" title="${t('btnDelete')}">✕</button>
+          </div>
         </div>
         </div>
       </div>`;
@@ -2068,6 +2075,8 @@ async function confirmCardChanges(id) {
   if (!p) return;
   p.approvalNumber = document.getElementById(`card-apr-${id}`).value.trim();
   p.policyNumber = document.getElementById(`card-pol-${id}`).value.trim();
+  const invEl = document.getElementById(`card-inv-${id}`);
+  if (invEl) p.invoiceNumber = invEl.value.trim();
   p.insuranceCompany = document.getElementById(`card-comp-${id}`).value.trim();
   p.policyStartDate = document.getElementById(`card-pstart-${id}`).value;
   p.policyEndDate = document.getElementById(`card-pend-${id}`).value;
@@ -2106,6 +2115,8 @@ async function saveCardInlineEdit(id) {
   p.nationalId = document.getElementById(`ie-id-${id}`).value.trim() || p.nationalId;
   p.approvalNumber = document.getElementById(`ie-apr-${id}`).value.trim();
   p.policyNumber = document.getElementById(`ie-pol-${id}`).value.trim();
+  const ieInv = document.getElementById(`ie-inv-${id}`);
+  if (ieInv) p.invoiceNumber = ieInv.value.trim();
   p.insuranceCompany = document.getElementById(`ie-comp-${id}`).value.trim();
   p.policyStartDate = document.getElementById(`ie-pstart-${id}`).value;
   p.policyEndDate = document.getElementById(`ie-pend-${id}`).value;

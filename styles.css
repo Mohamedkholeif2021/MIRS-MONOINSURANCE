@@ -1483,6 +1483,60 @@ body {
   border: 1.5px solid #93c5fd;
 }
 
+.inv-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+  color: #5b21b6;
+  border: 1.5px solid #c4b5fd;
+  box-shadow: 0 1px 3px rgba(91, 33, 182, 0.08);
+}
+
+.card-codes-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (max-width: 520px) {
+  .card-codes-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.card-codes-grid .card-inline-field {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.card-codes-grid .card-inline-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.card-actions-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.card-actions-group {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
 .qr-render-stage {
   background: #ffffff;
   border: 3px solid var(--navy-900);
