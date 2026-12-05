@@ -1690,6 +1690,7 @@ function editPatient(id) {
   document.getElementById('policyStartDate').value = p.policyStartDate;
   document.getElementById('policyEndDate').value = p.policyEndDate;
   document.getElementById('invoiceNumber').value = p.invoiceNumber || '';
+  renderFormInvoiceBarcode();
   document.getElementById('dispensingDate').value = p.dispensingDate;
   document.getElementById('nextRefillDate').value = p.nextRefillDate;
   document.getElementById('sensorReminder').value = p.sensorReminder || '';
@@ -1843,9 +1844,14 @@ function renderPatients() {
           <span class="inv-pill card-inline-field">
             <span>🧾 ${t('lblInvShort')}</span>
             <input type="text" id="card-inv-${p.id}" value="${escapeAttr(p.invoiceNumber || '')}" placeholder="—" oninput="markCardDirty('${p.id}')" />
+            <span class="copy-chip-btn" onclick="openInvoiceBarcodeModal(document.getElementById('card-inv-${p.id}').value, '${escapeAttr(p.patientName || '')}')" title="${currentLang === 'ar' ? 'عرض باركود الفاتورة' : 'Show Invoice Barcode'}"><i class="fa-solid fa-barcode"></i></span>
             <span class="copy-chip-btn" onclick="copyTextToClipboard(document.getElementById('card-inv-${p.id}').value)" title="${t('btnCopy')}">📋</span>
           </span>
         </div>
+        ${(p.invoiceNumber && String(p.invoiceNumber).trim()) ? `
+        <div style="margin-top:6px; padding:4px 8px; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; display:flex; align-items:center; justify-content:center; cursor:pointer;" onclick="openInvoiceBarcodeModal('${escapeAttr(p.invoiceNumber)}', '${escapeAttr(p.patientName || '')}')" title="${currentLang === 'ar' ? 'اضغط لتكبير الباركود' : 'Click to enlarge barcode'}">
+          <svg class="inline-inv-barcode" data-inv="${escapeAttr(p.invoiceNumber)}"></svg>
+        </div>` : ''}
 
         <!-- Box 2: Insurance Policy Company + Logo + Check Button + Start/End Date Boxes -->
         <div class="policy-banner ${pol.state}" style="align-items:center;">
@@ -1981,6 +1987,96 @@ function renderPatients() {
         </div>
       </div>`;
   }).join('');
+  renderInlineInvoiceBarcodes();
+}
+
+function renderInlineInvoiceBarcodes() {
+  if (typeof JsBarcode === 'undefined') return;
+  document.querySelectorAll('svg.inline-inv-barcode[data-inv]').forEach(svg => {
+    const val = (svg.dataset.inv || '').trim();
+    if (!val) return;
+    try {
+      JsBarcode(svg, val, {
+        format: 'CODE128',
+        width: 1.5,
+        height: 30,
+        displayValue: true,
+        fontSize: 11,
+        margin: 2,
+        background: '#ffffff',
+        lineColor: '#0f172a'
+      });
+    } catch (_) {}
+  });
+}
+
+function renderFormInvoiceBarcode() {
+  const input = document.getElementById('invoiceNumber');
+  const wrap = document.getElementById('formInvoiceBarcodeWrap');
+  const svg = document.getElementById('formInvoiceBarcode');
+  if (!input || !wrap || !svg) return;
+  const val = input.value.trim();
+  if (!val || typeof JsBarcode === 'undefined') {
+    wrap.style.display = 'none';
+    return;
+  }
+  try {
+    wrap.style.display = 'block';
+    JsBarcode(svg, val, {
+      format: 'CODE128',
+      width: 1.8,
+      height: 44,
+      displayValue: true,
+      fontSize: 13,
+      margin: 4,
+      background: '#ffffff',
+      lineColor: '#0f172a'
+    });
+  } catch {
+    wrap.style.display = 'none';
+  }
+}
+
+function openInvoiceBarcodeModal(val, patientName = '') {
+  const code = String(val || '').trim();
+  if (!code) {
+    showToast(currentLang === 'ar' ? '⚠️ لا يوجد رقم فاتورة لعرض الباركود' : '⚠️ No invoice number to generate barcode');
+    return;
+  }
+  const modal = document.getElementById('invoiceBarcodeModal');
+  const svg = document.getElementById('invBarcodeModalSvg');
+  const nameEl = document.getElementById('invBarcodePatientName');
+  const titleEl = document.getElementById('invBarcodeModalTitle');
+  if (!modal || !svg) return;
+
+  if (titleEl) titleEl.textContent = currentLang === 'ar' ? 'باركود رقم الفاتورة' : 'Invoice Barcode';
+  if (nameEl) nameEl.textContent = patientName ? `👤 ${patientName}` : '';
+  svg.dataset.val = code;
+
+  if (typeof JsBarcode !== 'undefined') {
+    try {
+      JsBarcode(svg, code, {
+        format: 'CODE128',
+        width: 2.3,
+        height: 75,
+        displayValue: true,
+        fontSize: 16,
+        fontOptions: 'bold',
+        margin: 8,
+        background: '#ffffff',
+        lineColor: '#000000'
+      });
+    } catch (e) {
+      showToast('❌ Invalid barcode characters');
+      return;
+    }
+  }
+  modal.style.display = 'flex';
+}
+
+function closeInvoiceBarcodeModal() {
+  const modal = document.getElementById('invoiceBarcodeModal');
+  if (modal) modal.style.display = 'none';
 }
 
 function getAllowedPolicyMonths(daysLeft) {
@@ -2973,7 +3069,9 @@ function buildImportRecords(rawRows) {
       }
       const company = String(r['Customer Name'] || r['Nphies Payer Code'] || '').trim();
       const policy = String(r['Nphies Member Id'] || r['Sub Document Type'] || '').trim();
-      const invoice = String(r['Receipt Number'] || '').trim();
+      const rcpt = String(r['Receipt Number'] || '').trim();
+      const rcptIsPhone = /^(05|9665|\+9665)\d{7,}$/.test(rcpt) || (phone && rcpt === phone);
+      const invoice = rcptIsPhone ? '' : rcpt;
       const staff = String(r['Staff Name'] || '').trim();
       const loc = String(r['Location'] || '').trim();
 
@@ -3447,6 +3545,11 @@ function renderImportBatches() {
     return;
   }
 
+  window._renderedImportBatches = {};
+  activeBatches.forEach(b => {
+    window._renderedImportBatches[b.batchId] = b.activeIds;
+  });
+
   const rowsHtml = activeBatches.map(b => `
     <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:12px; background:#f8fafc; border:1px solid #e2e8f0;">
       <div style="display:flex; align-items:center; gap:10px; min-width:220px;">
@@ -3461,7 +3564,7 @@ function renderImportBatches() {
           </div>
         </div>
       </div>
-      <button type="button" class="btn btn-sm btn-danger" onclick="deleteImportBatch('${escapeHtml(b.batchId)}', ${JSON.stringify(b.activeIds).replace(/"/g, '&quot;')})">
+      <button type="button" class="btn btn-sm btn-danger" onclick="deleteImportBatch('${escapeAttr(b.batchId)}')">
         <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح هذا الباتش' : 'Delete Batch'}
       </button>
     </div>
@@ -3482,25 +3585,31 @@ function renderImportBatches() {
     </div>`;
 }
 
-async function deleteImportBatch(batchId, ids) {
+async function deleteImportBatch(batchId) {
+  const ids = window._renderedImportBatches?.[batchId] || [];
   if (!Array.isArray(ids) || !ids.length) return;
   const isAr = currentLang === 'ar';
-  const ok = await showConfirmModal(
+  const ok = await showCssArtConfirm(
+    isAr ? 'تأكيد مسح الباتش' : 'Confirm Batch Delete',
     isAr
       ? `هل تريد حذف هذا الباتش بالكامل (${ids.length} سجل)؟ باقي البيانات لن تتأثر.`
       : `Delete this import batch (${ids.length} records)? Other data will stay untouched.`
   );
   if (!ok) return;
 
+  showToast(isAr ? `⏳ جاري مسح ${ids.length} سجل...` : `⏳ Deleting ${ids.length} records...`);
+
   const idSet = new Set(ids);
   patients = patients.filter(p => !idSet.has(p.id));
 
   if (supabaseClient) {
-    // Delete in chunks of 50 to avoid URL length limits
+    const chunks = [];
     for (let i = 0; i < ids.length; i += 50) {
-      const chunk = ids.slice(i, i + 50);
-      await supabaseClient.from('mirs_patients').delete().in('id', chunk);
+      chunks.push(ids.slice(i, i + 50));
     }
+    await Promise.all(
+      chunks.map(chunk => supabaseClient.from('mirs_patients').delete().in('id', chunk))
+    );
   }
 
   const remainingBatches = getImportBatches().filter(b => b.batchId !== batchId);
