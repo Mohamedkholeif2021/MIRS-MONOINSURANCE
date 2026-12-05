@@ -2825,6 +2825,78 @@ function shareWhatsApp(id) {
   window.open(`https://api.whatsapp.com/send?${intlPhone ? `phone=${intlPhone}&` : ''}text=${encodeURIComponent(msg)}`, '_blank');
 }
 
+let pendingImportFileName = '';
+
+function formatLocalYMD(dateObj) {
+  const y = dateObj.getFullYear();
+  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+  const d = String(dateObj.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function normalizeExcelDate(val) {
+  if (val === null || val === undefined || val === '') return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return formatLocalYMD(val);
+  }
+  if (typeof val === 'number') {
+    // Excel serial date (only treat realistic dates > 20000 so summary numbers like 30 are ignored)
+    if (val < 20000 || val > 80000) return '';
+    const utcDays = Math.floor(val - 25569);
+    const d = new Date(utcDays * 86400 * 1000);
+    return isNaN(d.getTime()) ? '' : formatLocalYMD(d);
+  }
+  const s = String(val).trim();
+  if (!s) return '';
+  // YYYY-MM-DD or YYYY/MM/DD
+  let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m) {
+    return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  }
+  // DD/MM/YYYY or DD-MM-YYYY
+  m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (m) {
+    return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  }
+  const parsed = new Date(s);
+  return isNaN(parsed.getTime()) ? '' : formatLocalYMD(parsed);
+}
+
+/**
+ * Counts 28-day cycles from dispensingDateStr toward today.
+ * If the resulting refill date is within ±3 days of today (i.e. up to 3 days before today
+ * through 3 days after today), do NOT add another 28-day month so it stays in the active refill window.
+ */
+function computeSmartRefill28(dispensingDateStr) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const baseStr = dispensingDateStr || formatLocalYMD(today);
+  const d = new Date(baseStr + 'T00:00:00');
+  if (isNaN(d.getTime())) {
+    const fallback = new Date(today.getTime() + 28 * 86400000);
+    return { nextRefillDate: formatLocalYMD(fallback), cycles: 1, diffDays: 28, inWindow: false };
+  }
+
+  let next = new Date(d.getTime() + 28 * 86400000);
+  let cycles = 1;
+  // Advance by 28-day cycles only while nextRefill is MORE than 3 days before today
+  const minKeepTime = today.getTime() - 3 * 86400000;
+  while (next.getTime() < minKeepTime && cycles < 60) {
+    next = new Date(next.getTime() + 28 * 86400000);
+    cycles++;
+  }
+
+  const diffDays = Math.round((next.getTime() - today.getTime()) / 86400000);
+  const inWindow = diffDays >= -3 && diffDays <= 3;
+  return {
+    nextRefillDate: formatLocalYMD(next),
+    cycles,
+    diffDays,
+    inWindow
+  };
+}
+
 function handleDropImportFile(ev) {
   ev.preventDefault();
   document.getElementById('cssArtDropzone').classList.remove('dragover');
@@ -2835,50 +2907,321 @@ function handleDropImportFile(ev) {
 function handleImportFile(e) {
   const file = e.target.files?.[0];
   if (file) processImportedFile(file);
+  e.target.value = '';
 }
 
 function processImportedFile(file) {
   const reader = new FileReader();
   reader.onload = (ev) => {
     try {
-      let rows = [];
-      if (file.name.endsWith('.json')) {
-        rows = JSON.parse(ev.target.result);
+      let rawRows = [];
+      if (file.name.toLowerCase().endsWith('.json')) {
+        const parsed = JSON.parse(ev.target.result);
+        rawRows = Array.isArray(parsed) ? parsed : [];
       } else {
-        const wb = XLSX.read(ev.target.result, { type: 'array' });
-        rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+        const wb = XLSX.read(ev.target.result, { type: 'array', cellDates: true });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
       }
-      pendingImportRows = Array.isArray(rows) ? rows : [];
-      document.getElementById('importPreviewBox').innerHTML = `
-        <div class="badge badge-emerald" style="margin-bottom:8px;">Loaded ${pendingImportRows.length} rows from ${escapeHtml(file.name)}</div>
-        <button class="btn btn-sm btn-orange" onclick="confirmImportRows()">Confirm Import All</button>`;
-    } catch {
+
+      pendingImportFileName = file.name;
+      pendingImportRows = buildImportRecords(rawRows);
+      renderImportPreview();
+    } catch (err) {
+      console.error('Import error:', err);
       showToast('❌ Error reading file');
     }
   };
-  if (file.name.endsWith('.json')) reader.readAsText(file);
+  if (file.name.toLowerCase().endsWith('.json')) reader.readAsText(file);
   else reader.readAsArrayBuffer(file);
 }
 
+function buildImportRecords(rawRows) {
+  if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+
+  // Detect Al-Dawaa Invoices Details export format
+  const sample = rawRows.find(r => r && typeof r === 'object' && ('Insurance Approval' in r || 'Membership ID' in r || 'Loyalty Name' in r));
+  const isAldawaaInvoices = !!sample;
+
+  const grouped = new Map();
+
+  for (const r of rawRows) {
+    if (!r || typeof r !== 'object') continue;
+
+    if (isAldawaaInvoices) {
+      const apr = String(r['Insurance Approval'] ?? '').trim();
+      const dispDate = normalizeExcelDate(r['Trx Date']);
+      // Skip summary/totals row (Row 2 in Excel) or rows without Approval # / valid Trx Date
+      if (!apr || !dispDate) continue;
+
+      const nid = String(r['Membership ID'] || r['Nphies Member Id'] || '').trim() || '0000000000';
+      const name = String(r['Loyalty Name'] || '').trim() || String(r['Customer Name'] || '').trim();
+      let phone = String(r['Loyalty Phone'] || '').trim();
+      if (!phone) {
+        const rcpt = String(r['Receipt Number'] || '').trim();
+        if (/^(05|9665|\+9665)\d{7,}$/.test(rcpt)) phone = rcpt;
+      }
+      const company = String(r['Customer Name'] || r['Nphies Payer Code'] || '').trim();
+      const policy = String(r['Nphies Auth Id'] || r['Sub Document Type'] || '').trim();
+      const invoice = String(r['Receipt Number'] || '').trim();
+      const staff = String(r['Staff Name'] || '').trim();
+      const loc = String(r['Location'] || '').trim();
+
+      const itemCode = String(r['Code'] || r['Barcode'] || '').trim();
+      const itemDesc = String(r['Description'] || '').trim();
+      const itemClass = String(r['Class'] || '').trim();
+      const itemQty = Number(r['Quantity']) || 1;
+
+      if (!grouped.has(apr)) {
+        const smart = computeSmartRefill28(dispDate);
+        grouped.set(apr, {
+          approvalNumber: apr,
+          nationalId: nid,
+          patientName: name,
+          phoneNumber: phone,
+          insuranceCompany: company,
+          policyNumber: policy,
+          invoiceNumber: invoice,
+          dispensingDate: dispDate,
+          refillPeriod: 28,
+          nextRefillDate: smart.nextRefillDate,
+          _cycles: smart.cycles,
+          _diffDays: smart.diffDays,
+          _inWindow: smart.inWindow,
+          generalNote: [loc ? `Branch: ${loc}` : '', staff ? `Staff: ${staff}` : ''].filter(Boolean).join(' | '),
+          drugsList: []
+        });
+      }
+
+      const rec = grouped.get(apr);
+      if (itemDesc || itemCode) {
+        const existingDrug = rec.drugsList.find(d => (itemCode && d.code === itemCode) || (itemDesc && d.name === itemDesc));
+        if (existingDrug) {
+          existingDrug.qty = (Number(existingDrug.qty) || 1) + itemQty;
+        } else {
+          rec.drugsList.push({
+            code: itemCode,
+            name: itemDesc || itemCode,
+            activeIngredient: itemClass,
+            qty: itemQty,
+            qrs: []
+          });
+        }
+      }
+    } else {
+      // Standard MIRS Excel or JSON backup
+      const nid = String(r['National ID'] || r['رقم الهوية'] || r.nationalId || r.national_id || '').trim();
+      const apr = String(r['Approval #'] || r['رقم الموافقة'] || r['Insurance Approval'] || r.approvalNumber || r.approval_number || '').trim();
+      if (!nid && !apr) continue;
+
+      const key = apr || `NID:${nid}:${grouped.size}`;
+      const dispDate = normalizeExcelDate(r['Dispense Date'] || r['تاريخ الصرف'] || r.dispensingDate) || formatLocalYMD(new Date());
+      const explicitNext = normalizeExcelDate(r['Next Refill'] || r['تاريخ الرفيل القادم'] || r.nextRefillDate);
+      const smart = computeSmartRefill28(dispDate);
+      const nextRefill = explicitNext || smart.nextRefillDate;
+
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const nextObj = new Date(nextRefill + 'T00:00:00');
+      const diffDays = isNaN(nextObj.getTime()) ? smart.diffDays : Math.round((nextObj.getTime() - today.getTime()) / 86400000);
+
+      grouped.set(key, {
+        approvalNumber: apr || 'IMPORTED',
+        nationalId: nid || '0000000000',
+        patientName: String(r['Patient Name'] || r['اسم المريض'] || r.patientName || '').trim(),
+        phoneNumber: String(r['Mobile'] || r['الجوال'] || r.phoneNumber || '').trim(),
+        insuranceCompany: String(r['Company'] || r['شركة التأمين'] || r.insuranceCompany || '').trim(),
+        policyNumber: String(r['Policy #'] || r['رقم البوليصة'] || r.policyNumber || '').trim(),
+        policyStartDate: normalizeExcelDate(r['Policy Start'] || r['بداية البوليصة'] || r.policyStartDate),
+        policyEndDate: normalizeExcelDate(r['Policy End'] || r['انتهاء البوليصة'] || r.policyEndDate),
+        invoiceNumber: String(r['Invoice #'] || r.invoiceNumber || '').trim(),
+        dispensingDate: dispDate,
+        refillPeriod: Math.min(84, Number(r['Refill Days'] || r['مدة الرفيل'] || r.refillPeriod || 28)),
+        nextRefillDate: nextRefill,
+        _cycles: smart.cycles,
+        _diffDays: diffDays,
+        _inWindow: diffDays >= -3 && diffDays <= 3,
+        generalNote: String(r['Notes'] || r.generalNote || '').trim(),
+        drugsList: Array.isArray(r.drugsList) ? r.drugsList : []
+      });
+    }
+  }
+
+  // Match against existing patients by Approval Number
+  const existingByApproval = new Map();
+  for (const p of patients) {
+    const k = String(p.approvalNumber || '').trim().toLowerCase();
+    if (k && k !== 'imported') existingByApproval.set(k, p);
+  }
+
+  const list = [];
+  for (const rec of grouped.values()) {
+    const match = existingByApproval.get(rec.approvalNumber.toLowerCase());
+    rec._exists = !!match;
+    rec._existingId = match ? match.id : null;
+    // Select NEW records by default; leave EXISTING unchecked unless user wants to update
+    rec._selected = !match;
+    list.push(rec);
+  }
+  return list;
+}
+
+function renderImportPreview() {
+  const box = document.getElementById('importPreviewBox');
+  if (!box) return;
+  if (!pendingImportRows.length) {
+    box.innerHTML = `<div class="badge badge-danger" style="padding:10px 14px;">${currentLang === 'ar' ? '⚠️ لم يتم العثور على سجلات صالحة تحتوي على Approval #' : '⚠️ No valid records with Approval # found in file'}</div>`;
+    return;
+  }
+
+  const isAr = currentLang === 'ar';
+  const newCount = pendingImportRows.filter(r => !r._exists).length;
+  const existsCount = pendingImportRows.filter(r => r._exists).length;
+  const windowCount = pendingImportRows.filter(r => r._inWindow).length;
+  const selectedCount = pendingImportRows.filter(r => r._selected).length;
+
+  const rowsHtml = pendingImportRows.map((r, idx) => {
+    const statusBadge = r._exists
+      ? `<span class="badge badge-orange" title="${isAr ? 'موجود مسبقاً بنفس رقم الموافقة — حدده للتحديث' : 'Already exists — check to update'}">⚠️ ${isAr ? 'موجود مسبقاً' : 'Exists'}</span>`
+      : `<span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}</span>`;
+
+    const refillBadge = r._inWindow
+      ? `<span class="badge badge-emerald" style="font-size:0.72rem;">🎯 ${r.nextRefillDate} (${r._diffDays === 0 ? (isAr ? 'اليوم' : 'Today') : (r._diffDays > 0 ? `+${r._diffDays}d` : `${r._diffDays}d`)})</span>`
+      : `<span class="badge" style="background:var(--navy-50); color:var(--navy-900); font-size:0.72rem;">📅 ${r.nextRefillDate} (${r._diffDays > 0 ? `+${r._diffDays}d` : `${r._diffDays}d`})</span>`;
+
+    const drugsPreview = r.drugsList.length
+      ? `<div style="font-size:0.74rem; color:var(--text-muted); max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(r.drugsList.map(d => `${d.name} (x${d.qty})`).join('\n'))}">💊 ${r.drugsList.length} ${isAr ? 'أصناف' : 'items'}: ${escapeHtml(r.drugsList.map(d => d.name).join(', '))}</div>`
+      : `<span style="font-size:0.74rem; color:var(--text-muted);">—</span>`;
+
+    return `
+      <tr style="${r._exists ? 'background:rgba(245,158,11,0.06);' : ''}">
+        <td style="text-align:center;">
+          <input type="checkbox" ${r._selected ? 'checked' : ''} onchange="toggleImportRow(${idx}, this.checked)" style="width:16px; height:16px; cursor:pointer;" />
+        </td>
+        <td>${statusBadge}</td>
+        <td><strong style="color:var(--navy-900);">${escapeHtml(r.approvalNumber)}</strong></td>
+        <td>${escapeHtml(r.nationalId)}</td>
+        <td>${escapeHtml(r.patientName || '—')}</td>
+        <td>${escapeHtml(r.phoneNumber || '—')}</td>
+        <td style="font-size:0.78rem;">${escapeHtml(r.dispensingDate)}</td>
+        <td>${refillBadge}</td>
+        <td>${drugsPreview}</td>
+      </tr>`;
+  }).join('');
+
+  box.innerHTML = `
+    <div class="card" style="border:2px solid var(--orange-200); background:#fff; margin-bottom:0;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
+        <div>
+          <strong style="font-size:1rem; color:var(--navy-900);">📋 ${isAr ? 'معاينة الاستيراد قبل الحفظ' : 'Import Preview (Before Saving)'} — ${escapeHtml(pendingImportFileName)}</strong>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+            <span class="badge" style="background:#e2e8f0; color:#0f172a;">${isAr ? 'إجمالي الموافقات' : 'Total Approvals'}: ${pendingImportRows.length}</span>
+            <span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}: ${newCount}</span>
+            <span class="badge badge-orange">⚠️ ${isAr ? 'موجود مسبقاً' : 'Existing'}: ${existsCount}</span>
+            <span class="badge" style="background:#dbeafe; color:#1e40af;">🎯 ${isAr ? 'نافذة الريفيل (±3 أيام)' : '±3d Refill Window'}: ${windowCount}</span>
+          </div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px;">
+          <button type="button" class="btn btn-sm btn-outline" onclick="selectImportRows('new')">${isAr ? 'تحديد الجديد فقط' : 'Select New Only'}</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="selectImportRows('all')">${isAr ? 'تحديد الكل (شامل التحديث)' : 'Select All (Include Updates)'}</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="selectImportRows('none')">${isAr ? 'إلغاء التحديد' : 'Deselect All'}</button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="cancelImportPreview()">${isAr ? 'إلغاء' : 'Cancel'}</button>
+          <button type="button" class="btn btn-sm btn-orange" onclick="confirmImportRows()" ${selectedCount === 0 ? 'disabled' : ''}>
+            <i class="fa-solid fa-cloud-arrow-up"></i> ${isAr ? `اعتماد وإدخال المحدد (${selectedCount})` : `Confirm Import (${selectedCount})`}
+          </button>
+        </div>
+      </div>
+      <div style="overflow-x:auto; max-height:420px; overflow-y:auto; border:1px solid #e2e8f0; border-radius:10px;">
+        <table class="data-table" style="width:100%; border-collapse:collapse; font-size:0.82rem;">
+          <thead style="position:sticky; top:0; background:#f8fafc; z-index:2;">
+            <tr>
+              <th style="width:36px; text-align:center;">✔</th>
+              <th>${isAr ? 'الحالة' : 'Status'}</th>
+              <th>${isAr ? 'رقم الموافقة' : 'Approval #'}</th>
+              <th>${isAr ? 'الهوية' : 'National ID'}</th>
+              <th>${isAr ? 'اسم المريض' : 'Patient Name'}</th>
+              <th>${isAr ? 'الجوال' : 'Phone'}</th>
+              <th>${isAr ? 'تاريخ الصرف' : 'Dispense Date'}</th>
+              <th>${isAr ? 'الريفيل القادم (28 يوم ±3)' : 'Next Refill (28d ±3)'}</th>
+              <th>${isAr ? 'الأدوية' : 'Drugs'}</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function toggleImportRow(idx, checked) {
+  if (pendingImportRows[idx]) {
+    pendingImportRows[idx]._selected = !!checked;
+    renderImportPreview();
+  }
+}
+
+function selectImportRows(mode) {
+  pendingImportRows.forEach(r => {
+    if (mode === 'all') r._selected = true;
+    else if (mode === 'none') r._selected = false;
+    else if (mode === 'new') r._selected = !r._exists;
+  });
+  renderImportPreview();
+}
+
+function cancelImportPreview() {
+  pendingImportRows = [];
+  pendingImportFileName = '';
+  const box = document.getElementById('importPreviewBox');
+  if (box) box.innerHTML = '';
+}
+
 async function confirmImportRows() {
+  const chosen = pendingImportRows.filter(r => r._selected);
+  if (!chosen.length) {
+    showToast(currentLang === 'ar' ? '⚠️ حدد سجل واحد على الأقل' : '⚠️ Select at least one record');
+    return;
+  }
+
   let added = 0;
-  for (const r of pendingImportRows) {
-    const nid = String(r['National ID'] || r['رقم الهوية'] || r.nationalId || r.national_id || '').trim();
-    const apr = String(r['Approval #'] || r['رقم الموافقة'] || r.approvalNumber || r.approval_number || '').trim();
-    if (!nid && !apr) continue;
+  let updated = 0;
+
+  for (const r of chosen) {
+    if (r._exists && r._existingId) {
+      const existing = patients.find(p => p.id === r._existingId);
+      if (existing) {
+        existing.nationalId = r.nationalId || existing.nationalId;
+        existing.patientName = r.patientName || existing.patientName;
+        existing.phoneNumber = r.phoneNumber || existing.phoneNumber;
+        existing.insuranceCompany = r.insuranceCompany || existing.insuranceCompany;
+        existing.policyNumber = r.policyNumber || existing.policyNumber;
+        existing.invoiceNumber = r.invoiceNumber || existing.invoiceNumber;
+        existing.dispensingDate = r.dispensingDate || existing.dispensingDate;
+        existing.refillPeriod = r.refillPeriod || existing.refillPeriod || 28;
+        existing.nextRefillDate = r.nextRefillDate || existing.nextRefillDate;
+        if (r.drugsList && r.drugsList.length) existing.drugsList = r.drugsList;
+        if (r.generalNote) existing.generalNote = r.generalNote;
+        existing.imported = true;
+        await persistPatient(existing);
+        updated++;
+        continue;
+      }
+    }
+
     const rec = {
       id: crypto.randomUUID(),
-      nationalId: nid || '0000000000',
-      patientName: r['Patient Name'] || r['اسم المريض'] || r.patientName || '',
-      phoneNumber: String(r['Mobile'] || r['الجوال'] || r.phoneNumber || ''),
-      approvalNumber: apr || 'IMPORTED',
-      policyNumber: String(r['Policy #'] || r['رقم البوليصة'] || r.policyNumber || ''),
-      insuranceCompany: r['Company'] || r['شركة التأمين'] || r.insuranceCompany || '',
-      policyStartDate: r['Policy Start'] || r['بداية البوليصة'] || r.policyStartDate || '',
-      policyEndDate: r['Policy End'] || r['انتهاء البوليصة'] || r.policyEndDate || '',
-      dispensingDate: r['Dispense Date'] || r['تاريخ الصرف'] || r.dispensingDate || new Date().toISOString().split('T')[0],
-      refillPeriod: Math.min(84, Number(r['Refill Days'] || r['مدة الرفيل'] || r.refillPeriod || 28)),
-      nextRefillDate: r['Next Refill'] || r['تاريخ الرفيل القادم'] || r.nextRefillDate || new Date().toISOString().split('T')[0],
+      nationalId: r.nationalId || '0000000000',
+      patientName: r.patientName || '',
+      phoneNumber: r.phoneNumber || '',
+      approvalNumber: r.approvalNumber || 'IMPORTED',
+      policyNumber: r.policyNumber || '',
+      insuranceCompany: r.insuranceCompany || '',
+      policyStartDate: r.policyStartDate || '',
+      policyEndDate: r.policyEndDate || '',
+      invoiceNumber: r.invoiceNumber || '',
+      dispensingDate: r.dispensingDate || formatLocalYMD(new Date()),
+      refillPeriod: Math.min(84, Number(r.refillPeriod || 28)),
+      nextRefillDate: r.nextRefillDate || formatLocalYMD(new Date()),
+      generalNote: r.generalNote || '',
       drugsList: r.drugsList || [],
       imported: true,
       createdAt: new Date().toISOString()
@@ -2887,29 +3230,38 @@ async function confirmImportRows() {
     await persistPatient(rec);
     added++;
   }
-  document.getElementById('importPreviewBox').innerHTML = '';
+
+  cancelImportPreview();
   refreshAllViews();
-  showToast(`✅ Imported ${added} insurance records`);
+  showToast(
+    currentLang === 'ar'
+      ? `✅ تم إدخال ${added} سجل جديد وتحديث ${updated} سجل`
+      : `✅ Imported ${added} new & updated ${updated} records`
+  );
 }
 
 function exportDataExcel() {
   const rows = patients.map(p => ({
+    'Approval #': p.approvalNumber,
     'National ID': p.nationalId,
     'Patient Name': p.patientName,
     'Mobile': p.phoneNumber,
-    'Approval #': p.approvalNumber,
-    'Policy #': p.policyNumber,
     'Company': p.insuranceCompany,
-    'Policy Start': p.policyStartDate,
-    'Policy End': p.policyEndDate,
-    'Dispense Date': p.dispensingDate,
-    'Refill Days': p.refillPeriod,
-    'Next Refill': p.nextRefillDate
+    'Policy #': p.policyNumber,
+    'Invoice #': p.invoiceNumber || '',
+    'Policy Start': p.policyStartDate || '',
+    'Policy End': p.policyEndDate || '',
+    'Dispense Date': p.dispensingDate || '',
+    'Refill Days': p.refillPeriod || 28,
+    'Next Refill': p.nextRefillDate || '',
+    'Drugs Count': (p.drugsList || []).length,
+    'Drugs List': (p.drugsList || []).map(d => `${d.name}${d.qty ? ` (x${d.qty})` : ''}`).join(' | '),
+    'Notes': p.generalNote || ''
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'MIRS_Insurance_Refill');
-  XLSX.writeFile(wb, `MIRS_Export_${new Date().toISOString().split('T')[0]}.xlsx`);
+  XLSX.writeFile(wb, `MIRS_Export_${formatLocalYMD(new Date())}.xlsx`);
 }
 
 function exportDataJSON() {
