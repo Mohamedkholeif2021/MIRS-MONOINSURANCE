@@ -1194,7 +1194,7 @@ function buildIaPolicyCardHtml({ company, policyNumber, nationalId, beneficiaryT
             <strong style="font-size:1rem; font-weight:900;">${escapeHtml(company || (ar ? 'غير محددة' : 'Not Specified'))}</strong>
           </div>
         </div>
-        <span class="badge" style="background:rgba(255,255,255,0.85); color:#14532d; font-weight:800;">IA • هيئة التأمين</span>
+        <span class="badge" style="background:rgba(255,255,255,0.85); color:#14532d; font-weight:800;">MIRS • MonoInsurance</span>
       </div>
       <div class="ia-policy-card-body">
         <div class="ia-info-grid">
@@ -1305,11 +1305,10 @@ function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', ta
 
   document.getElementById('chiCompareBody').innerHTML = `
     <div id="iaLiveCardStage"></div>
-    <div class="badge ${isDiff ? 'badge-orange' : 'badge-navy'}" style="margin-bottom:6px; white-space:normal; line-height:1.4;">
-      ${isManualOrBlocked
-        ? `ℹ️ ${escapeHtml(reason || (currentLang === 'ar' ? 'بوابة هيئة التأمين محمية بـ reCAPTCHA — افتح البوابة للتحقق أو عدّل البيانات أدناه:' : 'IA Portal uses reCAPTCHA — open portal to check or edit below:'))}`
-        : (isDiff ? t('chiDiffWarn') : t('chiReviewOk'))}
-    </div>`;
+    ${!isManualOrBlocked ? `
+      <div class="badge ${isDiff ? 'badge-orange' : 'badge-navy'}" style="margin-bottom:6px; white-space:normal; line-height:1.4;">
+        ${isDiff ? t('chiDiffWarn') : t('chiReviewOk')}
+      </div>` : ''}`;
   refreshIaCardPreview();
   document.getElementById('chiCompareModal').classList.add('open');
 }
