@@ -2656,9 +2656,16 @@ function openScannerForTarget(targetType, patientId = null) {
 }
 
 async function handleSaveScannedSessionToMirs(session) {
+  const nowIso = new Date().toISOString();
+  const stampGroups = (groups) => groups.map(g => ({
+    ...g,
+    qrs: (g.qrs || []).map(q => ({ ...q, scannedDateTime: q.scannedDateTime || nowIso }))
+  }));
+  const stampedGroups = stampGroups(session.groups || []);
+
   if (session.targetType === 'form') {
-    session.groups.forEach(g => {
-      const existing = formDrugsList.find(d => d.code === g.code);
+    stampedGroups.forEach(g => {
+      const existing = formDrugsList.find(d => (g.code && d.code === g.code) || (d.name && d.name === g.name));
       if (existing) {
         existing.qrs = [...(existing.qrs || []), ...g.qrs];
         existing.qty = existing.qrs.length || existing.qty || 1;
@@ -2672,8 +2679,8 @@ async function handleSaveScannedSessionToMirs(session) {
     const p = patients.find(x => x.id === session.targetPatientId);
     if (p) {
       p.drugsList = p.drugsList || [];
-      session.groups.forEach(g => {
-        const existing = p.drugsList.find(d => d.code === g.code);
+      stampedGroups.forEach(g => {
+        const existing = p.drugsList.find(d => (g.code && d.code === g.code) || (d.name && d.name === g.name));
         if (existing) {
           existing.qrs = [...(existing.qrs || []), ...g.qrs];
           existing.qty = existing.qrs.length || existing.qty || 1;
@@ -2685,14 +2692,14 @@ async function handleSaveScannedSessionToMirs(session) {
       showToast(`✅ Saved directly to ${p.patientName || p.nationalId} (Apr: ${p.approvalNumber || '—'})`);
     }
   } else {
-    // Standalone QR Data Hub session only
-    if (session.groups.length > 0 && currentUser) {
+    // Standalone QR Data Hub session
+    if (stampedGroups.length > 0 && currentUser) {
       const qrRec = {
         id: crypto.randomUUID(),
         invoiceNumber: session.invoiceNumber || '',
         nationalId: session.nationalId || '',
-        items: JSON.parse(JSON.stringify(session.groups)),
-        createdAt: new Date().toISOString()
+        items: JSON.parse(JSON.stringify(stampedGroups)),
+        createdAt: nowIso
       };
       qrSessions.unshift(qrRec);
       if (supabaseClient) {
@@ -2987,12 +2994,12 @@ function renderQrDataHub() {
   const q = (document.getElementById('qrDataSearchInput')?.value || '').trim().toLowerCase();
 
   // Merge standalone qrSessions + patient records that have QRs
-  const allEntries = [
+  const rawEntries = [
     ...qrSessions.map(s => ({
       source: 'session',
       id: s.id,
-      invoiceNumber: s.invoiceNumber || '',
-      nationalId: s.nationalId || '',
+      invoiceNumber: (s.invoiceNumber || '').trim(),
+      nationalId: (s.nationalId || '').trim(),
       approvalNumber: '',
       policyNumber: '',
       patientName: '',
@@ -3002,8 +3009,8 @@ function renderQrDataHub() {
     ...patients.filter(p => (p.drugsList || []).some(d => d.qrs && d.qrs.length > 0)).map(p => ({
       source: 'patient',
       id: p.id,
-      invoiceNumber: p.invoiceNumber || '',
-      nationalId: p.nationalId || '',
+      invoiceNumber: (p.invoiceNumber || '').trim(),
+      nationalId: (p.nationalId || '').trim(),
       approvalNumber: p.approvalNumber || '',
       policyNumber: p.policyNumber || '',
       patientName: p.patientName || '',
@@ -3011,6 +3018,62 @@ function renderQrDataHub() {
       createdAt: p.createdAt
     }))
   ];
+
+  // Group by same (Invoice # + National ID) into one Invoice Card, and merge same Drug inside it
+  const groupedMap = new Map();
+  for (const e of rawEntries) {
+    const groupKey = (e.invoiceNumber || e.nationalId)
+      ? `INV_${e.invoiceNumber.toLowerCase()}__ID_${e.nationalId.toLowerCase()}`
+      : `SINGLE_${e.source}_${e.id}`;
+
+    if (!groupedMap.has(groupKey)) {
+      groupedMap.set(groupKey, {
+        groupKey,
+        sessionIds: [],
+        invoiceNumber: e.invoiceNumber,
+        nationalId: e.nationalId,
+        approvalNumber: e.approvalNumber,
+        policyNumber: e.policyNumber,
+        patientName: e.patientName,
+        createdAt: e.createdAt,
+        itemsMap: new Map()
+      });
+    }
+
+    const grp = groupedMap.get(groupKey);
+    if (e.source === 'session') grp.sessionIds.push(e.id);
+    if (!grp.patientName && e.patientName) grp.patientName = e.patientName;
+    if (!grp.approvalNumber && e.approvalNumber) grp.approvalNumber = e.approvalNumber;
+    if (e.createdAt && (!grp.createdAt || e.createdAt > grp.createdAt)) grp.createdAt = e.createdAt;
+
+    for (const it of (e.items || [])) {
+      const drugKey = (it.code || it.gtin || it.name || '').trim().toLowerCase() || Math.random().toString(36);
+      if (!grp.itemsMap.has(drugKey)) {
+        grp.itemsMap.set(drugKey, {
+          code: it.code || '',
+          gtin: it.gtin || '',
+          name: it.name || '',
+          activeIngredient: it.activeIngredient || '',
+          imageUrl: it.imageUrl || '',
+          qrs: []
+        });
+      }
+      const dTarget = grp.itemsMap.get(drugKey);
+      if (!dTarget.imageUrl && it.imageUrl) dTarget.imageUrl = it.imageUrl;
+      if (!dTarget.activeIngredient && it.activeIngredient) dTarget.activeIngredient = it.activeIngredient;
+      for (const qr of (it.qrs || [])) {
+        dTarget.qrs.push({
+          ...qr,
+          _scanTime: qr.scannedDateTime || e.createdAt || qr.scannedAt || ''
+        });
+      }
+    }
+  }
+
+  const allEntries = Array.from(groupedMap.values()).map(g => ({
+    ...g,
+    items: Array.from(g.itemsMap.values())
+  }));
 
   const filtered = allEntries.filter(e => {
     if (!q) return true;
@@ -3026,7 +3089,17 @@ function renderQrDataHub() {
     return;
   }
 
-  container.innerHTML = filtered.map(entry => `
+  const fmtScanTime = (val) => {
+    if (!val) return '';
+    if (/^\d{4}-\d{2}-\d{2}T/.test(val)) {
+      return new Date(val).toLocaleString('en-GB');
+    }
+    return String(val);
+  };
+
+  container.innerHTML = filtered.map(entry => {
+    const totalItems = (entry.items || []).reduce((sum, it) => sum + (it.qrs?.length || 0), 0);
+    return `
     <div class="card" style="border-inline-start:5px solid #0284c7; margin-bottom:0;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px dashed var(--border); margin-bottom:10px;">
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -3034,10 +3107,11 @@ function renderQrDataHub() {
           ${entry.nationalId ? `<span class="badge badge-navy">🪪 ${t('lblIdShort')} <span class="ltr-code">${escapeHtml(entry.nationalId)}</span></span>` : ''}
           ${entry.patientName ? `<strong>${escapeHtml(entry.patientName)}</strong>` : ''}
           ${entry.approvalNumber ? `<span class="badge badge-emerald">${t('lblAprShort')} ${escapeHtml(entry.approvalNumber)}</span>` : ''}
+          <span class="badge badge-navy">${entry.items.length} ${t('btnDrugs')} | ${totalItems} QR</span>
         </div>
         <div style="display:flex; gap:6px; align-items:center;">
           <span style="font-size:0.75rem; color:var(--text-muted);">${entry.createdAt ? new Date(entry.createdAt).toLocaleString('en-GB') : ''}</span>
-          ${entry.source === 'session' ? `<button class="btn btn-sm btn-danger" onclick="deleteQrSession('${entry.id}')">✕</button>` : ''}
+          ${entry.sessionIds.length > 0 ? `<button class="btn btn-sm btn-danger" onclick="deleteQrSessionGroup('${escapeAttr(entry.sessionIds.join(','))}')">✕</button>` : ''}
         </div>
       </div>
 
@@ -3054,12 +3128,15 @@ function renderQrDataHub() {
                 <div style="font-weight:800; color:var(--navy-900);">${escapeHtml(it.name)}</div>
                 ${it.activeIngredient ? `<div style="font-size:0.78rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(it.activeIngredient)}</div>` : ''}
               </div>
-              <span class="badge badge-orange">${(it.qrs || []).length} QR</span>
+              <span class="badge badge-orange" style="font-size:0.84rem; padding:4px 10px;">${(it.qrs || []).length} QR</span>
             </div>
             <div class="qr-lines-list">
-              ${(it.qrs || []).map(qr => `
+              ${(it.qrs || []).map((qr, qIdx) => `
                 <div class="qr-line-row" style="background:#fff;">
-                  <div class="qr-line-raw compact" title="${escapeAttr(qr.raw)}">${escapeHtml(qr.raw)}</div>
+                  <div style="flex:1; min-width:0;">
+                    <div class="qr-line-raw compact" title="${escapeAttr(qr.raw)}">${escapeHtml(qr.raw)}</div>
+                    ${qr._scanTime ? `<div style="font-size:0.68rem; color:var(--text-muted); margin-top:2px;">#${qIdx + 1} • 🕒 <span class="ltr-code">${escapeHtml(fmtScanTime(qr._scanTime))}</span></div>` : ''}
+                  </div>
                   <div style="display:flex; gap:4px;">
                     <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(qr.raw)}', '${escapeAttr(it.name)}', '${escapeAttr(it.activeIngredient || '')}')">
                       <i class="fa-solid fa-qrcode"></i> QR
@@ -3072,7 +3149,20 @@ function renderQrDataHub() {
             </div>
           </div>`).join('')}
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
+}
+
+async function deleteQrSessionGroup(idsCsv) {
+  const ids = String(idsCsv || '').split(',').filter(Boolean);
+  if (ids.length === 0) return;
+  const ok = await showCssArtConfirm('Delete QR Session', 'تأكيد حذف جلسة الـ QR هذه؟\nConfirm delete this QR session?');
+  if (!ok) return;
+  const idSet = new Set(ids);
+  qrSessions = qrSessions.filter(s => !idSet.has(s.id));
+  if (supabaseClient) await supabaseClient.from('mirs_qr_sessions').delete().in('id', ids);
+  renderQrDataHub();
+  showToast('🗑️ تم حذف جلسة الـ QR');
 }
 
 async function deleteQrSession(id) {
