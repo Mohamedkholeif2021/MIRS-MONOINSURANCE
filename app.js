@@ -1065,6 +1065,7 @@ function switchTab(tabName) {
   if (tabName === 'patients') renderPatients();
   if (tabName === 'qrdata') renderQrDataHub();
   if (tabName === 'history') renderHistoryTab();
+  if (tabName === 'acute' && typeof renderAcuteTab === 'function') renderAcuteTab();
 }
 
 function closeModal(id) {
@@ -1883,6 +1884,7 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
     const isActiveBlue = !!opts.isActiveBlue;
     const pol = getPolicyStatus(p.policyStartDate, p.policyEndDate);
     const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
+    const acuteInfo = typeof analyzeDrugsAcute === 'function' ? analyzeDrugsAcute(p.drugsList || []) : { acuteCount: 0, total: 0, allAcute: false };
     const refillCd = getRefillCountdown(p.nextRefillDate);
     let cardStatusCls = 'card-future';
     if (refillCd.cls === 'due') cardStatusCls = 'card-due-today';
@@ -1892,7 +1894,7 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
     const policyAlertHtml = getPolicyRefillWarning(p, pol);
 
     return `
-      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
+      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
         ${p.isBlocked ? `
           <div class="blocked-card-overlay">
             <span class="badge badge-red" style="font-size:0.86rem; padding:6px 14px;">⛔ ${t('lblBlocked')}</span>
@@ -2010,7 +2012,7 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
         <!-- Box 5: Inline Quick Note Editor + Presets -->
         <div class="note-presets-bar" style="margin-bottom:2px;">
           <button type="button" class="note-preset-chip rejected" onclick="appendCardNotePreset('${p.id}', 'Rejected')">❌ Rejected</button>
-          <button type="button" class="note-preset-chip rejected" onclick="appendCardNotePreset('${p.id}', 'Rejected Milk')">🥛 Rejected Milk</button>
+          <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Milk')">🥛 Milk</button>
           <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Sensor')">📟 Insulin Sensor</button>
           <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Pump')">💉 Insulin Pump</button>
         </div>
@@ -2022,8 +2024,9 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
 
         <!-- Always-Visible CSS Art Confirm Bar (Prominent for Imported & Edited Cards) -->
         <div class="card-confirm-bar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:6px 10px;">
-          <div style="font-size:0.76rem; color:var(--navy-900);">
+          <div style="font-size:0.76rem; color:var(--navy-900); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             ${(p.drugsList?.length) ? `💊 <strong>${p.drugsList.length}</strong> ${p.drugsList.length === 1 ? t('lblItem') : t('lblItems')} ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}` : `<span style="color:var(--text-muted);">${currentLang === 'ar' ? 'لا توجد أدوية مرفقة' : 'No drugs attached'}</span>`}
+            ${acuteInfo.allAcute ? `<span class="acute-badge-all">🚨 ALL ACUTE (${acuteInfo.acuteCount}/${acuteInfo.total})</span>` : (acuteInfo.acuteCount > 0 ? `<span class="acute-badge-partial">⚠️ Acute: ${acuteInfo.acuteCount}/${acuteInfo.total}</span>` : '')}
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
             <button type="button" class="btn btn-sm btn-outline" id="card-revert-${p.id}" style="display:none;" onclick="revertCardChanges('${p.id}')">↩️ ${t('btnRevert')}</button>
@@ -2092,14 +2095,19 @@ function appendNotePreset(inputId, presetText) {
   el.value = cur ? `${cur} | ${presetText}` : presetText;
 }
 
-function appendCardNotePreset(patientId, presetText) {
+async function appendCardNotePreset(patientId, presetText) {
   const el = document.getElementById(`card-note-${patientId}`);
-  if (!el) return;
-  const cur = el.value.trim();
-  if (!cur.toLowerCase().includes(presetText.toLowerCase())) {
-    el.value = cur ? `${cur} | ${presetText}` : presetText;
+  const p = patients.find(x => x.id === patientId);
+  const cur = (el ? el.value : (p?.generalNote || '')).trim();
+  const nextVal = cur.toLowerCase().includes(presetText.toLowerCase())
+    ? cur
+    : (cur ? `${cur} | ${presetText}` : presetText);
+  if (el) el.value = nextVal;
+  if (p) {
+    p.generalNote = nextVal;
+    await persistPatient(p);
+    showToast(`📝 ${presetText}`);
   }
-  markCardDirty(patientId);
 }
 
 function renderInlineInvoiceBarcodes() {
@@ -3215,14 +3223,17 @@ function buildImportRecords(rawRows) {
 
       const rec = grouped.get(apr);
       if (itemDesc || itemCode) {
+        const meta = typeof resolveProductMeta === 'function' ? resolveProductMeta(itemCode) : {};
         const existingDrug = rec.drugsList.find(d => (itemCode && d.code === itemCode) || (itemDesc && d.name === itemDesc));
         if (existingDrug) {
           existingDrug.qty = (Number(existingDrug.qty) || 1) + itemQty;
+          if (!existingDrug.imageUrl && meta.imageUrl) existingDrug.imageUrl = meta.imageUrl;
         } else {
           rec.drugsList.push({
             code: itemCode,
-            name: itemDesc || itemCode,
-            activeIngredient: itemClass,
+            name: itemDesc || meta.name || itemCode,
+            activeIngredient: meta.activeIngredient || itemClass,
+            imageUrl: meta.imageUrl || '',
             qty: itemQty,
             qrs: []
           });
@@ -3280,8 +3291,13 @@ function buildImportRecords(rawRows) {
     if (nidK && invK) existingByNidInv.set(`${nidK}|${invK}`, p);
   }
 
+  const autoSkipAcute = typeof isAcuteAutoSkipEnabled === 'function' && isAcuteAutoSkipEnabled();
   const list = [];
   for (const rec of grouped.values()) {
+    const acuteInfo = typeof analyzeDrugsAcute === 'function' ? analyzeDrugsAcute(rec.drugsList) : { acuteCount: 0, total: 0, allAcute: false };
+    rec._acuteInfo = acuteInfo;
+    if (autoSkipAcute && acuteInfo.allAcute) continue;
+
     const nidK = String(rec.nationalId || '').trim().toLowerCase();
     const aprK = String(rec.approvalNumber || '').trim().toLowerCase();
     const invK = String(rec.invoiceNumber || '').trim().toLowerCase();
@@ -3291,8 +3307,7 @@ function buildImportRecords(rawRows) {
       (invK ? existingByNidInv.get(`${nidK}|${invK}`) : null);
     rec._exists = !!match;
     rec._existingId = match ? match.id : null;
-    // Select both NEW and EXISTING (Active) by default so Active records get updated & linked as Blue cards
-    rec._selected = true;
+    rec._selected = !acuteInfo.allAcute;
     list.push(rec);
   }
   return list;
@@ -3313,9 +3328,13 @@ function renderImportPreview() {
   const selectedCount = pendingImportRows.filter(r => r._selected).length;
 
   const rowsHtml = pendingImportRows.map((r, idx) => {
-    const statusBadge = r._exists
-      ? `<span class="badge" style="background:#dbeafe; color:#1d4ed8; border:1px solid #93c5fd;" title="${isAr ? 'موجود مسبقاً — سيتم تحديثه وإظهاره ككارت أزرق نشط في المستورد' : 'Already Active — will update & link as Blue Active card'}">🔵 ${isAr ? 'نشط (موجود)' : 'Active (Exists)'}</span>`
-      : `<span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}</span>`;
+    const acuteInfo = r._acuteInfo || { acuteCount: 0, total: 0, allAcute: false };
+    const statusBadge = acuteInfo.allAcute
+      ? `<span class="acute-badge-all">🚨 ALL ACUTE (${acuteInfo.acuteCount}/${acuteInfo.total})</span>`
+      : (r._exists
+        ? `<span class="badge" style="background:#dbeafe; color:#1d4ed8; border:1px solid #93c5fd;" title="${isAr ? 'موجود مسبقاً — سيتم تحديثه وإظهاره ككارت أزرق نشط في المستورد' : 'Already Active — will update & link as Blue Active card'}">🔵 ${isAr ? 'نشط (موجود)' : 'Active (Exists)'}</span>`
+        : `<span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}</span>`) +
+        (acuteInfo.acuteCount > 0 ? ` <span class="acute-badge-partial">⚠️ Acute ${acuteInfo.acuteCount}/${acuteInfo.total}</span>` : '');
 
     const refillBadge = r._inWindow
       ? `<span class="badge badge-emerald" style="font-size:0.72rem;">🎯 ${r.nextRefillDate} (${r._diffDays === 0 ? (isAr ? 'اليوم' : 'Today') : (r._diffDays > 0 ? `+${r._diffDays}d` : `${r._diffDays}d`)})</span>`
@@ -4686,10 +4705,47 @@ function buildThermalCardHtml(p, idx = 0, isPreview = true, addPageBreak = false
     </div>`;
 }
 
+function updateTpFontSize(val) {
+  const size = Math.max(10, Math.min(26, Number(val) || 13));
+  tpState.fontSize = size;
+  const valEl = document.getElementById('tpFontSizeVal');
+  if (valEl) valEl.textContent = size;
+  const stage = document.getElementById('tpPreviewStage');
+  if (stage) stage.style.fontSize = `${size}px`;
+}
+
+function addFreePrintBlock() {
+  const stage = document.getElementById('tpPreviewStage');
+  if (!stage) return;
+  const div = document.createElement('div');
+  div.className = 'thermal-label-card';
+  div.style.width = tpState.printerType === 'epson' ? '76mm' : '100%';
+  div.style.fontSize = 'inherit';
+  div.innerHTML = `
+    <div style="font-weight:900; border-bottom:1px solid #000; padding-bottom:4px; margin-bottom:6px;">MIRS — Custom Print</div>
+    <div style="min-height:42px; white-space:pre-wrap;">اكتب أي نص أو ملاحظة هنا...</div>
+  `;
+  stage.appendChild(div);
+  div.scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+
 function renderThermalPreview() {
+  const stage = document.getElementById('tpPreviewStage');
+  if (!stage) return;
+  const size = tpState.fontSize || 13;
+  stage.style.fontSize = `${size}px`;
+  const slider = document.getElementById('tpFontSizeSlider');
+  const valEl = document.getElementById('tpFontSizeVal');
+  if (slider) slider.value = size;
+  if (valEl) valEl.textContent = size;
+
   const list = (tpState.patientIds || []).map(id => patients.find(x => x.id === id)).filter(Boolean);
-  if (list.length === 0) return;
-  document.getElementById('tpPreviewStage').innerHTML = list.map((p, idx) => buildThermalCardHtml(p, idx, true, false)).join('');
+  if (list.length === 0) {
+    stage.innerHTML = '';
+    addFreePrintBlock();
+    return;
+  }
+  stage.innerHTML = list.map((p, idx) => buildThermalCardHtml(p, idx, true, false)).join('');
   if (typeof JsBarcode !== 'undefined') {
     list.forEach((p, idx) => {
       try {
@@ -4700,17 +4756,13 @@ function renderThermalPreview() {
 }
 
 function executeThermalModalPrint() {
-  const list = (tpState.patientIds || []).map(id => patients.find(x => x.id === id)).filter(Boolean);
-  if (list.length === 0) return;
+  const stage = document.getElementById('tpPreviewStage');
   const printArea = document.getElementById('mirsPrintArea');
-  printArea.innerHTML = list.map((p, idx) => buildThermalCardHtml(p, idx, false, idx < list.length - 1)).join('');
-  if (typeof JsBarcode !== 'undefined') {
-    list.forEach((p, idx) => {
-      try {
-        JsBarcode(`#tp-id-bc-print-${idx}`, String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
-      } catch {}
-    });
-  }
+  if (!stage || !printArea) return;
+  const size = tpState.fontSize || 13;
+  printArea.style.fontSize = `${size}px`;
+  // Print the exact edited HTML from tpPreviewStage so any manual edits or free text blocks print directly!
+  printArea.innerHTML = stage.innerHTML;
   closeModal('thermalPrintModal');
   window.print();
 }
@@ -5013,17 +5065,26 @@ function renderDmAttachedList() {
 
   box.innerHTML = arr.map((d, idx) => {
     const qty = Number(d.qty) || (d.qrs?.length || 1);
+    const meta = (!d.imageUrl && d.code && typeof resolveProductMeta === 'function') ? resolveProductMeta(d.code) : {};
+    const imgUrl = d.imageUrl || meta.imageUrl || '';
+    const activeIng = d.activeIngredient || meta.activeIngredient || '';
+    if (imgUrl && !d.imageUrl) d.imageUrl = imgUrl;
+    const isAcute = typeof isAcuteDrugCode === 'function' && isAcuteDrugCode(d.code);
+
     return `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px; background:var(--bg-page); border:1.5px solid var(--border); border-radius:10px; flex-wrap:wrap;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px; background:${isAcute ? '#fff1f2' : 'var(--bg-page)'}; border:1.5px solid ${isAcute ? '#fca5a5' : 'var(--border)'}; border-radius:10px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
-          <div class="product-thumb-box large" style="width:58px; height:58px;" ${d.imageUrl ? `onclick="openImageLightbox('${escapeAttr(d.imageUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
-            ${d.imageUrl
-              ? `<img src="${escapeAttr(d.imageUrl)}" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+          <div class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox('${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
+            ${imgUrl
+              ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
               : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
           </div>
           <div style="min-width:0;">
-            <div style="font-weight:800; font-size:0.88rem; color:var(--navy-900);">${escapeHtml(d.name)}</div>
-            ${d.activeIngredient ? `<div style="font-size:0.75rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(d.activeIngredient)}</div>` : ''}
+            <div style="font-weight:800; font-size:0.88rem; color:var(--navy-900);">
+              ${escapeHtml(d.name)}
+              ${isAcute ? `<span class="acute-badge-all" style="margin-inline-start:6px;">🚫 ACUTE</span>` : ''}
+            </div>
+            ${activeIng ? `<div style="font-size:0.75rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(activeIng)}</div>` : ''}
             <div style="font-size:0.72rem; color:var(--text-muted);">
               ${t('lblCodeShort')} <span class="ltr-code">${escapeHtml(d.code || '—')}</span>
               ${d.qrs?.length ? ` | <span class="badge badge-orange">${d.qrs.length} QR</span>` : ''}
@@ -5031,15 +5092,30 @@ function renderDmAttachedList() {
           </div>
         </div>
 
-        <div style="display:flex; align-items:center; gap:6px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-sm btn-outline" onclick="changeDmDrugQty(${idx}, -1)">-</button>
           <strong class="ltr-code" style="min-width:24px; text-align:center;">${qty}</strong>
           <button type="button" class="btn btn-sm btn-outline" onclick="changeDmDrugQty(${idx}, 1)">+</button>
-          ${d.qrs?.length ? `<button type="button" class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(d.qrs[0].raw)}', '${escapeAttr(d.name)}', '${escapeAttr(d.activeIngredient || '')}')"><i class="fa-solid fa-qrcode"></i></button>` : ''}
+          ${d.qrs?.length ? `<button type="button" class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(d.qrs[0].raw)}', '${escapeAttr(d.name)}', '${escapeAttr(activeIng)}')" title="View QR"><i class="fa-solid fa-qrcode"></i></button>` : ''}
+          <button type="button" class="btn btn-sm btn-primary" onclick="scanOrAttachQrToDmDrug(${idx})" title="${currentLang === 'ar' ? 'إضافة / مسح QR لهذا الصنف' : 'Scan / Add QR for this drug'}">
+            <i class="fa-solid fa-camera"></i> + QR
+          </button>
           <button type="button" class="btn btn-sm btn-danger" onclick="removeDmDrug(${idx})">✕</button>
         </div>
       </div>`;
   }).join('');
+}
+
+function scanOrAttachQrToDmDrug(idx) {
+  const arr = getDmDrugsArray();
+  const d = arr[idx];
+  if (!d) return;
+  closeModal('drugsManagerModal');
+  if (dmTargetMode === 'patient' && dmTargetPatientId) {
+    openScannerForTarget('patient', dmTargetPatientId);
+  } else {
+    openScannerForTarget('form');
+  }
 }
 
 async function changeDmDrugQty(idx, delta) {
@@ -5071,4 +5147,218 @@ function scrollToLastQueueRow() {
   row.scrollIntoView({ behavior: 'smooth', block: 'center' });
   row.classList.add('queue-row-highlight');
   setTimeout(() => row.classList.remove('queue-row-highlight'), 2200);
+}
+
+
+// ==================== 21. Browser-Cached 6-Digit Product Image Resolver ====================
+const MIRS_IMG_CACHE_KEY = 'mirs_img_cache_v1';
+let _imgCacheMem = null;
+
+function getProductImgCache() {
+  if (_imgCacheMem) return _imgCacheMem;
+  try {
+    const raw = localStorage.getItem(MIRS_IMG_CACHE_KEY);
+    _imgCacheMem = raw ? JSON.parse(raw) : {};
+  } catch {
+    _imgCacheMem = {};
+  }
+  return _imgCacheMem;
+}
+
+function saveProductImgCache() {
+  if (!_imgCacheMem) return;
+  try {
+    localStorage.setItem(MIRS_IMG_CACHE_KEY, JSON.stringify(_imgCacheMem));
+  } catch (_) {}
+}
+
+function resolveProductMeta(code) {
+  const c = String(code || '').trim();
+  if (!c) return {};
+  const cache = getProductImgCache();
+  if (cache[c] && cache[c].imageUrl) return cache[c];
+
+  let prod = null;
+  if (window.masterProductsMap && typeof window.masterProductsMap.get === 'function') {
+    prod = window.masterProductsMap.get(c) || window.masterProductsMap.get(c.replace(/^0+/, ''));
+  }
+  if (!prod && Array.isArray(window.productsDB)) {
+    prod = window.productsDB.find(p => String(p.Code || '').trim() === c);
+  }
+
+  if (prod && (prod.imageUrl || prod.ActiveIngredient || prod.Name)) {
+    const entry = {
+      name: prod.Name || '',
+      activeIngredient: prod.ActiveIngredient || '',
+      imageUrl: prod.imageUrl || ''
+    };
+    if (entry.imageUrl) {
+      cache[c] = entry;
+      saveProductImgCache();
+    }
+    return entry;
+  }
+  return cache[c] || {};
+}
+
+// ==================== 22. Acute Drugs Blocker (Non-Chronic Codes) ====================
+const MIRS_ACUTE_CODES_KEY = 'mirs_acute_blocked_codes';
+const MIRS_ACUTE_AUTOSKIP_KEY = 'mirs_acute_autoskip_import';
+
+function getAcuteBlockedCodes() {
+  try {
+    const raw = localStorage.getItem(MIRS_ACUTE_CODES_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map(x => String(x).trim()).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAcuteBlockedCodes(codes) {
+  const unique = Array.from(new Set(codes.map(c => String(c).trim()).filter(Boolean)));
+  localStorage.setItem(MIRS_ACUTE_CODES_KEY, JSON.stringify(unique));
+  return unique;
+}
+
+function isAcuteDrugCode(code) {
+  const c = String(code || '').trim();
+  if (!c) return false;
+  return getAcuteBlockedCodes().includes(c);
+}
+
+function isAcuteAutoSkipEnabled() {
+  return localStorage.getItem(MIRS_ACUTE_AUTOSKIP_KEY) === 'true';
+}
+
+function toggleAcuteAutoSkip(checked) {
+  localStorage.setItem(MIRS_ACUTE_AUTOSKIP_KEY, checked ? 'true' : 'false');
+  showToast(checked ? '🚫 Auto-skip 100% Acute invoices enabled' : 'ℹ️ Auto-skip disabled');
+}
+
+function analyzeDrugsAcute(drugsList) {
+  const list = Array.isArray(drugsList) ? drugsList : [];
+  const total = list.length;
+  if (total === 0) return { acuteCount: 0, total: 0, allAcute: false };
+  const blockedSet = new Set(getAcuteBlockedCodes());
+  const acuteCount = list.filter(d => d.code && blockedSet.has(String(d.code).trim())).length;
+  return {
+    acuteCount,
+    total,
+    allAcute: acuteCount > 0 && acuteCount === total
+  };
+}
+
+function addAcuteCodesFromInput() {
+  const input = document.getElementById('acuteCodeInput');
+  if (!input) return;
+  const raw = input.value.trim();
+  if (!raw) return;
+  const tokens = raw.split(/[\s,;|\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!tokens.length) return;
+  const current = getAcuteBlockedCodes();
+  saveAcuteBlockedCodes([...current, ...tokens]);
+  input.value = '';
+  renderAcuteTab();
+  refreshAllViews();
+  showToast(`🚫 Added ${tokens.length} Acute code(s)`);
+}
+
+function addSingleAcuteCode(code) {
+  const c = String(code || '').trim();
+  if (!c) return;
+  const current = getAcuteBlockedCodes();
+  if (!current.includes(c)) {
+    saveAcuteBlockedCodes([...current, c]);
+    renderAcuteTab();
+    refreshAllViews();
+    showToast(`🚫 Blocked Acute code: ${c}`);
+  }
+}
+
+function removeAcuteCode(code) {
+  const next = getAcuteBlockedCodes().filter(c => c !== String(code).trim());
+  saveAcuteBlockedCodes(next);
+  renderAcuteTab();
+  refreshAllViews();
+}
+
+async function clearAllAcuteCodes() {
+  const ok = await showCssArtConfirm('Clear Acute Codes', 'هل تريد مسح جميع أكواد الـ Acute المحظورة؟');
+  if (!ok) return;
+  saveAcuteBlockedCodes([]);
+  renderAcuteTab();
+  refreshAllViews();
+}
+
+function searchAcuteDrugsCatalog(q) {
+  const box = document.getElementById('acuteDrugSearchResults');
+  if (!box) return;
+  const term = String(q || '').trim().toLowerCase();
+  if (term.length < 2) {
+    box.innerHTML = '';
+    return;
+  }
+  const db = Array.isArray(window.productsDB) ? window.productsDB : [];
+  const matches = db.filter(p =>
+    (p.Code && p.Code.toLowerCase().includes(term)) ||
+    (p.Name && p.Name.toLowerCase().includes(term))
+  ).slice(0, 12);
+
+  if (!matches.length) {
+    box.innerHTML = `<div style="font-size:0.78rem; color:var(--text-muted); padding:6px;">No matching drugs found</div>`;
+    return;
+  }
+
+  const blockedSet = new Set(getAcuteBlockedCodes());
+  box.innerHTML = matches.map(m => {
+    const isBlocked = blockedSet.has(m.Code);
+    const meta = resolveProductMeta(m.Code);
+    const img = m.imageUrl || meta.imageUrl || '';
+    return `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          ${img ? `<img src="${escapeAttr(img)}" loading="lazy" style="width:32px; height:32px; object-fit:contain; border-radius:6px; background:#fff;" />` : `<i class="fa-solid fa-pills" style="color:var(--navy-900);"></i>`}
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:0.8rem; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(m.Name)}</div>
+            <div style="font-size:0.72rem; color:#64748b;" class="ltr-code">Code: ${escapeHtml(m.Code)}</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm ${isBlocked ? 'btn-outline' : 'btn-danger'}" ${isBlocked ? 'disabled' : `onclick="addSingleAcuteCode('${escapeAttr(m.Code)}')"`}>
+          ${isBlocked ? '✓ Blocked' : '+ Block'}
+        </button>
+      </div>`;
+  }).join('');
+}
+
+function renderAcuteTab() {
+  const listEl = document.getElementById('acuteCodesList');
+  const chk = document.getElementById('acuteAutoSkipImport');
+  if (chk) chk.checked = isAcuteAutoSkipEnabled();
+  if (!listEl) return;
+
+  const codes = getAcuteBlockedCodes();
+  if (!codes.length) {
+    listEl.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:28px; color:var(--text-muted); font-size:0.85rem;">لا توجد أكواد Acute مضافة حالياً.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = codes.map(code => {
+    const meta = resolveProductMeta(code);
+    const img = meta.imageUrl || '';
+    const name = meta.name || `Drug Code ${code}`;
+    return `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px; border-radius:12px; background:#fff1f2; border:1.5px solid #fecaca;">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+          <div class="product-thumb-box" style="width:42px; height:42px; flex-shrink:0; background:#fff;">
+            ${img ? `<img src="${escapeAttr(img)}" loading="lazy" alt="${escapeAttr(name)}" />` : `<i class="fa-solid fa-ban" style="color:#dc2626;"></i>`}
+          </div>
+          <div style="min-width:0;">
+            <div style="font-weight:800; font-size:0.8rem; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeAttr(name)}">${escapeHtml(name)}</div>
+            <div style="font-size:0.74rem; color:#991b1b; font-weight:800;" class="ltr-code">${escapeHtml(code)}</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-danger" onclick="removeAcuteCode('${escapeAttr(code)}')" title="Remove">✕</button>
+      </div>`;
+  }).join('');
 }

@@ -2735,3 +2735,41 @@ tr.queue-row-highlight td {
   color: #047857;
   border-color: #6ee7b7;
 }
+
+
+/* ==================== Always-Visible Note Row & Acute Highlight ==================== */
+.card-note-row {
+  display: flex !important;
+  width: 100%;
+}
+
+.patient-card.card-acute-all {
+  background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%) !important;
+  border: 2px solid #e11d48 !important;
+  box-shadow: 0 8px 22px rgba(225, 29, 72, 0.18);
+}
+
+.acute-badge-all {
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 900;
+  padding: 3px 9px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.acute-badge-partial {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

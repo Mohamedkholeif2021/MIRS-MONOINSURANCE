@@ -129,8 +129,8 @@
       <button class="nav-btn" data-tab="data" onclick="switchTab('data')">
         <i class="fa-solid fa-file-excel"></i> <span data-i18n="navData">Refill Files</span>
       </button>
-      <button class="nav-btn nav-write-btn" onclick="openWritePrintModal()">
-        <i class="fa-solid fa-print"></i> <span data-i18n="navWrite">Write Print</span>
+      <button class="nav-btn" data-tab="acute" onclick="switchTab('acute')">
+        <i class="fa-solid fa-ban" style="color:#ef4444;"></i> <span data-i18n="navAcute">Acute Blocker</span>
       </button>
       <button class="nav-btn nav-scanner-cta" onclick="promptAndOpenScanner()">
         <i class="fa-solid fa-qrcode"></i> <span data-i18n="navScanner">Grouped QR Scanner</span>
@@ -472,7 +472,7 @@
             <label class="form-label" data-i18n="lblNotes">General Notes</label>
             <div class="note-presets-bar">
               <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('generalNote', 'Rejected')">❌ Rejected</button>
-              <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('generalNote', 'Rejected Milk')">🥛 Rejected Milk</button>
+              <button type="button" class="note-preset-chip" onclick="appendNotePreset('generalNote', 'Milk')">🥛 Milk</button>
               <button type="button" class="note-preset-chip" onclick="appendNotePreset('generalNote', 'Insulin Sensor')">📟 Insulin Sensor</button>
               <button type="button" class="note-preset-chip" onclick="appendNotePreset('generalNote', 'Insulin Pump')">💉 Insulin Pump</button>
             </div>
@@ -688,6 +688,46 @@
         </div>
       </div>
     </div>
+
+    <!-- TAB 5: Acute Drugs Blocker (Block Non-Refill Acute Codes) -->
+    <section id="acute-tab" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <i class="fa-solid fa-ban" style="color:#ef4444;"></i>
+            <span data-i18n="acuteTabTitle">Acute Drugs Blocker (Non-Chronic Codes)</span>
+          </div>
+        </div>
+        <p style="font-size:0.84rem; color:var(--text-muted); margin-bottom:14px;">
+          أضف أكواد الأدوية الـ <strong>Acute</strong> (مثل المضادات الحيوية أو المسكنات المؤقتة) ليتم تمييزها تلقائياً في الكروت وعند استيراد ملفات الإكسل.
+        </p>
+
+        <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center;">
+          <input type="text" id="acuteCodeInput" class="form-input ltr-code" style="flex:1; min-width:220px;"
+                 placeholder="Enter 6-digit code(s) e.g. 101395, 105318..." onkeydown="if(event.key==='Enter'){event.preventDefault(); addAcuteCodesFromInput();}" />
+          <button type="button" class="btn btn-primary" onclick="addAcuteCodesFromInput()">
+            <i class="fa-solid fa-plus"></i> Add Acute Code(s)
+          </button>
+          <button type="button" class="btn btn-outline" onclick="clearAllAcuteCodes()" style="color:#dc2626; border-color:#fecaca;">
+            <i class="fa-solid fa-trash"></i> Clear All
+          </button>
+        </div>
+
+        <div style="margin-bottom:14px;">
+          <input type="text" id="acuteDrugSearchInput" class="form-input bidi-text"
+                 placeholder="🔍 Or search drug from database by name / code to block..."
+                 oninput="searchAcuteDrugsCatalog(this.value)" />
+          <div id="acuteDrugSearchResults" style="margin-top:6px; display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto;"></div>
+        </div>
+
+        <label style="display:flex; align-items:center; gap:10px; padding:10px 14px; border:1.5px solid #fecaca; background:#fef2f2; border-radius:12px; cursor:pointer; font-weight:800; color:#991b1b; margin-bottom:14px;">
+          <input type="checkbox" id="acuteAutoSkipImport" onchange="toggleAcuteAutoSkip(this.checked)" style="width:18px; height:18px; accent-color:#dc2626; cursor:pointer;" />
+          <span>🚫 استبعاد الفواتير التي كل أدويتها Acute تلقائياً عند الاستيراد (Auto-skip 100% Acute invoices on Import)</span>
+        </label>
+
+        <div id="acuteCodesList" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:10px;"></div>
+      </div>
+    </section>
 
     <!-- TAB 4.5: Grouped QR Data Hub (Permanent Archive with Product Images & Multi-Invoice per ID) -->
     <section id="qrdata-tab" class="tab-content">
@@ -1182,9 +1222,15 @@
         <button class="btn btn-sm btn-outline" onclick="closeModal('thermalPrintModal')">✕</button>
       </div>
 
-      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
         <button type="button" class="btn btn-sm btn-outline" id="tpDeliveryBtn" onclick="toggleTpOption('delivery')">🚚 Delivery: No</button>
         <button type="button" class="btn btn-sm btn-outline" id="tpWatermarkBtn" onclick="toggleTpOption('watermark')">💧 Watermark: No</button>
+        <button type="button" class="btn btn-sm btn-orange" onclick="addFreePrintBlock()">✏️ + اكتب نص حر للطباعة</button>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; padding:8px 12px; background:#f1f5f9; border-radius:10px;">
+        <span style="font-size:0.78rem; font-weight:800; color:#0f172a; white-space:nowrap;">🔠 حجم الخط: <span id="tpFontSizeVal">13</span>px</span>
+        <input type="range" id="tpFontSizeSlider" min="10" max="26" value="13" oninput="updateTpFontSize(this.value)" style="flex:1; accent-color:var(--orange-500); cursor:pointer;" />
       </div>
 
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
@@ -1196,7 +1242,8 @@
         </button>
       </div>
 
-      <div id="tpPreviewStage" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px; max-height:55vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px;"></div>
+      <div style="font-size:0.74rem; color:#64748b; margin-bottom:6px;">💡 يمكنك الضغط على أي نص بالأسفل وتعديله مباشرة قبل الطباعة:</div>
+      <div id="tpPreviewStage" contenteditable="true" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px; max-height:52vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px; outline:none;"></div>
 
       <div style="display:flex; gap:8px;">
         <button type="button" class="btn btn-outline" style="flex:1;" onclick="closeModal('thermalPrintModal')" data-i18n="btnCancel">Cancel</button>
@@ -1331,7 +1378,7 @@
             <label class="form-label" data-i18n="lblNotes">General Notes</label>
             <div class="note-presets-bar">
               <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('qqpGeneralNote', 'Rejected')">❌ Rejected</button>
-              <button type="button" class="note-preset-chip rejected" onclick="appendNotePreset('qqpGeneralNote', 'Rejected Milk')">🥛 Rejected Milk</button>
+              <button type="button" class="note-preset-chip" onclick="appendNotePreset('qqpGeneralNote', 'Milk')">🥛 Milk</button>
               <button type="button" class="note-preset-chip" onclick="appendNotePreset('qqpGeneralNote', 'Insulin Sensor')">📟 Insulin Sensor</button>
               <button type="button" class="note-preset-chip" onclick="appendNotePreset('qqpGeneralNote', 'Insulin Pump')">💉 Insulin Pump</button>
             </div>
