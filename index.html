@@ -185,7 +185,7 @@
         <div class="form-grid" style="align-items: end;">
           <div class="form-group" style="grid-column: span 2;">
             <label class="form-label" data-i18n="searchLabel">Quick Search (National ID / Approval # / Policy # / Name / Phone)</label>
-            <input type="text" id="searchInput" class="form-input bidi-text" placeholder="Search by ID, Approval #, Policy #, or Patient Name..." oninput="renderPatients()" />
+            <input type="text" id="searchInput" class="form-input bidi-text" placeholder="Search by ID, Approval #, Policy #, or Patient Name..." data-i18n-placeholder="phSearchMain" oninput="renderPatients()" />
           </div>
           <div class="form-group">
             <label class="form-label" data-i18n="fromDate">Refill From</label>
@@ -209,13 +209,31 @@
           <button class="filter-chip" data-filter="blocked" onclick="setFilter('blocked')" data-i18n="filterBlocked">⛔ Blocked</button>
         </div>
 
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center;">
           <button class="btn btn-sm btn-orange" onclick="addDueTodayToQueue()">
             <i class="fa-solid fa-forward"></i> <span data-i18n="btnDueToQueue">Send Due Today to Queue</span>
           </button>
           <button class="btn btn-sm btn-outline" onclick="clearFilters()">
             <i class="fa-solid fa-rotate-left"></i> <span data-i18n="btnClearFilters">Reset Filters</span>
           </button>
+          <div class="view-mode-toggle" id="cardLayoutToggle">
+            <button type="button" class="view-mode-btn active" id="btnViewGrid" onclick="setCardLayout('grid')" title="Grid View (3 Cards)" aria-label="Grid View">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="1.5" y="1.5" width="3.5" height="5.5" rx="1"/>
+                <rect x="6.25" y="1.5" width="3.5" height="5.5" rx="1"/>
+                <rect x="11" y="1.5" width="3.5" height="5.5" rx="1"/>
+                <rect x="1.5" y="9" width="3.5" height="5.5" rx="1"/>
+                <rect x="6.25" y="9" width="3.5" height="5.5" rx="1"/>
+                <rect x="11" y="9" width="3.5" height="5.5" rx="1"/>
+              </svg>
+            </button>
+            <button type="button" class="view-mode-btn" id="btnViewFull" onclick="setCardLayout('full')" title="Full Width View" aria-label="Full Width View">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="1.5" y="2" width="13" height="5" rx="1.2"/>
+                <rect x="1.5" y="9" width="13" height="5" rx="1.2"/>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -252,15 +270,15 @@
             <div class="form-grid">
               <div class="form-group">
                 <label class="form-label" data-i18n="lblNationalId">National / Iqama ID *</label>
-                <input type="text" id="nationalId" class="form-input ltr-code" required maxlength="15" placeholder="10xxxxxxxx" />
+                <input type="text" id="nationalId" class="form-input ltr-code" required maxlength="15" placeholder="10xxxxxxxx" data-i18n-placeholder="phNationalId" />
               </div>
               <div class="form-group">
                 <label class="form-label" data-i18n="lblPolicyNumber">Policy Number *</label>
-                <input type="text" id="policyNumber" class="form-input ltr-code" placeholder="e.g. POL-2026-88412" />
+                <input type="text" id="policyNumber" class="form-input ltr-code" placeholder="e.g. POL-2026-88412" data-i18n-placeholder="phPolicyNum" />
               </div>
               <div class="form-group">
                 <label class="form-label" data-i18n="lblCompany">Insurance Company</label>
-                <input type="text" id="insuranceCompany" class="form-input bidi-text" list="insuranceCompaniesList" placeholder="Bupa / Tawuniya / MedGulf..." />
+                <input type="text" id="insuranceCompany" class="form-input bidi-text" list="insuranceCompaniesList" placeholder="Bupa / Tawuniya / MedGulf..." data-i18n-placeholder="phCompany" />
                 <datalist id="insuranceCompaniesList">
                   <option value="Bupa Arabia (بوبا العربية)"></option>
                   <option value="Tawuniya (التعاونية)"></option>
@@ -304,19 +322,19 @@
           <div class="form-grid" style="margin-bottom: 16px;">
             <div class="form-group">
               <label class="form-label" data-i18n="lblPatientName">Patient Name</label>
-              <input type="text" id="patientName" class="form-input bidi-text" placeholder="Full Patient Name" />
+              <input type="text" id="patientName" class="form-input bidi-text" placeholder="Full Patient Name" data-i18n-placeholder="phPatientName" />
             </div>
             <div class="form-group">
               <label class="form-label" data-i18n="lblPhone">Mobile Number</label>
-              <input type="tel" id="phoneNumber" class="form-input ltr-code" maxlength="15" placeholder="05xxxxxxxx" />
+              <input type="tel" id="phoneNumber" class="form-input ltr-code" maxlength="15" placeholder="05xxxxxxxx" data-i18n-placeholder="phPhone" />
             </div>
             <div class="form-group">
               <label class="form-label" data-i18n="lblApproval">Main Approval # (Optional)</label>
-              <input type="text" id="approvalNumber" class="form-input ltr-code" placeholder="e.g. APR-994021 (Optional)" />
+              <input type="text" id="approvalNumber" class="form-input ltr-code" placeholder="e.g. APR-994021 (Optional)" data-i18n-placeholder="phApproval" />
             </div>
             <div class="form-group">
               <label class="form-label" data-i18n="lblInvoice">Invoice # (Optional)</label>
-              <input type="text" id="invoiceNumber" class="form-input ltr-code" placeholder="INV-..." />
+              <input type="text" id="invoiceNumber" class="form-input ltr-code" placeholder="INV-..." data-i18n-placeholder="phInvoice" />
             </div>
           </div>
 
@@ -433,7 +451,7 @@
         <div class="form-grid" style="margin-bottom:14px; align-items:end;">
           <div class="form-group" style="grid-column: 1 / -1;">
             <label class="form-label" data-i18n="lblQueueSearch">Quick Add to Queue (ID / Approval # / Policy # / Name)</label>
-            <input type="text" id="dispenseSearchInput" class="form-input bidi-text" placeholder="Search to add to queue..." oninput="renderQueueSearchSuggestions()" />
+            <input type="text" id="dispenseSearchInput" class="form-input bidi-text" placeholder="Search to add to queue..." data-i18n-placeholder="phQueueSearch" oninput="renderQueueSearchSuggestions()" />
             <div id="queueSearchSuggestions" style="margin-top:6px;"></div>
           </div>
         </div>
@@ -441,13 +459,13 @@
         <div style="text-align:center;">
           <div id="lastAddedBox" class="live-queue-banner" onclick="scrollToLastQueueRow()" title="اضغط للانتقال إلى آخر رقم في الطابور">
             <span class="live-dot-badge">LIVE</span>
-            <span style="font-size:0.86rem; font-weight:800;">آخر رقم تم إضافته للطابور</span>
+            <span style="font-size:0.86rem; font-weight:800;" data-i18n="liveLastAdded">Last Added to Queue:</span>
             <span class="live-queue-num-pill" id="lastAddedNumPill">—</span>
           </div>
         </div>
 
         <div class="form-group" style="margin-bottom:10px;">
-          <input type="text" id="queueTableSearchInput" class="form-input bidi-text" placeholder="🔍 Filter current queue (any field)..." oninput="renderQueue()" />
+          <input type="text" id="queueTableSearchInput" class="form-input bidi-text" placeholder="🔍 Filter current queue (any field)..." data-i18n-placeholder="phQueueTableFilter" oninput="renderQueue()" />
         </div>
 
         <div class="table-wrap">
@@ -456,19 +474,19 @@
               <tr>
                 <th>#</th>
                 <th data-i18n="thPatient">Patient &amp; ID</th>
-                <th>Approval #</th>
-                <th>Policy #</th>
-                <th>Insurance Co.</th>
+                <th data-i18n="thApproval">Approval #</th>
+                <th data-i18n="thPolicyNum">Policy #</th>
+                <th data-i18n="thCompany">Insurance Co.</th>
                 <th data-i18n="thDrugs">Drugs &amp; QRs</th>
                 <th data-i18n="thColor">Color</th>
                 <th data-i18n="thActions">Actions</th>
               </tr>
               <tr class="queue-col-filter-row">
                 <th><input type="text" id="qColNum" class="col-filter-inp ltr-code" placeholder="#" oninput="renderQueue()" /></th>
-                <th><input type="text" id="qColPatient" class="col-filter-inp bidi-text" placeholder="Name / ID..." oninput="renderQueue()" /></th>
-                <th><input type="text" id="qColApr" class="col-filter-inp ltr-code" placeholder="Approval..." oninput="renderQueue()" /></th>
-                <th><input type="text" id="qColPol" class="col-filter-inp ltr-code" placeholder="Policy..." oninput="renderQueue()" /></th>
-                <th><input type="text" id="qColComp" class="col-filter-inp bidi-text" placeholder="Company..." oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColPatient" class="col-filter-inp bidi-text" placeholder="Name / ID..." data-i18n-placeholder="phColName" oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColApr" class="col-filter-inp ltr-code" placeholder="Approval..." data-i18n-placeholder="phColApproval" oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColPol" class="col-filter-inp ltr-code" placeholder="Policy..." data-i18n-placeholder="phColPolicy" oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColComp" class="col-filter-inp bidi-text" placeholder="Company..." data-i18n-placeholder="phColCompany" oninput="renderQueue()" /></th>
                 <th></th>
                 <th></th>
                 <th></th>
@@ -555,7 +573,7 @@
         <div class="form-grid" style="margin-bottom:14px;">
           <div class="form-group" style="grid-column: span 2;">
             <label class="form-label" data-i18n="qrSearchLabel">Search QR Data (Invoice # / National ID / Drug Name / Active Ingredient / QR)</label>
-            <input type="text" id="qrDataSearchInput" class="form-input bidi-text" placeholder="Search by Invoice #, National ID, Drug, or raw QR..." oninput="renderQrDataHub()" />
+            <input type="text" id="qrDataSearchInput" class="form-input bidi-text" placeholder="Search by Invoice #, National ID, Drug, or raw QR..." data-i18n-placeholder="phQrDataSearch" oninput="renderQrDataHub()" />
           </div>
         </div>
         <div id="qrDataHubList" style="display:flex; flex-direction:column; gap:14px;"></div>
@@ -575,16 +593,16 @@
         <div class="form-grid" style="margin-bottom:14px; align-items:end;">
           <div class="form-group" style="grid-column: span 2;">
             <label class="form-label" data-i18n="historySearchLabel">Universal Search (Invoice # / National ID / Policy # / Approval # / Drug / QR)</label>
-            <input type="text" id="historySearchInput" class="form-input bidi-text" placeholder="Search anything across 1 year..." oninput="renderHistoryTab()" />
+            <input type="text" id="historySearchInput" class="form-input bidi-text" placeholder="Search anything across 1 year..." data-i18n-placeholder="phHistorySearch" oninput="renderHistoryTab()" />
           </div>
           <div class="form-group">
             <label class="form-label" data-i18n="historyRangeLabel">Time Range</label>
             <select id="historyRangeSelect" class="form-select" onchange="applyHistoryPreset()">
-              <option value="1">Today</option>
-              <option value="7">Last 7 Days</option>
-              <option value="30">Last 30 Days</option>
-              <option value="90">Last 3 Months</option>
-              <option value="365" selected>Last 1 Year (365 Days)</option>
+              <option value="1" data-i18n="rangeToday">Today</option>
+              <option value="7" data-i18n="range7d">Last 7 Days</option>
+              <option value="30" data-i18n="range30d">Last 30 Days</option>
+              <option value="90" data-i18n="range90d">Last 3 Months</option>
+              <option value="365" selected data-i18n="range365d">Last 1 Year (365 Days)</option>
             </select>
           </div>
           <div class="form-group">
@@ -607,31 +625,31 @@
   <div id="chiCompareModal" class="mirs-modal-backdrop">
     <div class="mirs-modal">
       <div class="card-header">
-        <div class="card-title"><i class="fa-solid fa-scale-balanced" style="color:var(--orange-500);"></i> CHI Policy Verification &amp; Update</div>
+        <div class="card-title"><i class="fa-solid fa-scale-balanced" style="color:var(--orange-500);"></i> <span data-i18n="chiModalTitle">CHI Policy Verification &amp; Update</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('chiCompareModal')">✕</button>
       </div>
       <div id="chiCompareBody" style="margin-bottom:14px;"></div>
       <div class="form-grid" style="margin-bottom:14px;">
         <div class="form-group">
-          <label class="form-label">CHI Policy #</label>
+          <label class="form-label" data-i18n="chiPolicyLbl">CHI Policy #</label>
           <input type="text" id="chiNewPolicy" class="form-input ltr-code" />
         </div>
         <div class="form-group">
-          <label class="form-label">CHI Insurance Company</label>
+          <label class="form-label" data-i18n="chiCompLbl">CHI Insurance Company</label>
           <input type="text" id="chiNewCompany" class="form-input bidi-text" list="insuranceCompaniesList" />
         </div>
         <div class="form-group">
-          <label class="form-label">CHI Start Date</label>
+          <label class="form-label" data-i18n="chiStartLbl">CHI Start Date</label>
           <input type="date" id="chiNewStart" class="form-input" />
         </div>
         <div class="form-group">
-          <label class="form-label">CHI End Date</label>
+          <label class="form-label" data-i18n="chiEndLbl">CHI End Date</label>
           <input type="date" id="chiNewEnd" class="form-input" />
         </div>
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px;">
-        <button class="btn btn-outline" onclick="closeModal('chiCompareModal')">Keep Current</button>
-        <button class="btn btn-orange" onclick="applyChiPolicyUpdate()">Update Policy Data</button>
+        <button class="btn btn-outline" onclick="closeModal('chiCompareModal')" data-i18n="chiKeepBtn">Keep Current</button>
+        <button class="btn btn-orange" onclick="applyChiPolicyUpdate()" data-i18n="chiUpdateBtn">Update Policy Data</button>
       </div>
     </div>
   </div>
@@ -715,20 +733,20 @@
           </div>
 
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-outline" id="scannerSearchToggleBtn" onclick="toggleScannerSearchMode()" style="flex:1;">
+            <button type="button" class="btn btn-sm btn-outline" id="scannerSearchToggleBtn" onclick="toggleScannerSearchMode()" style="flex:1;" data-i18n="scannerSearchMode">
               🔍 Search Mode
             </button>
             <button type="button" class="btn btn-sm btn-outline" onclick="openLinkGtinModal(document.getElementById('scannerManualCode')?.value || '')">
               🔗 Link GTIN
             </button>
             <button type="button" class="btn btn-sm btn-danger" onclick="clearAllScannerData()">
-              🗑️ Clear
+              🗑️ <span data-i18n="scannerClearAll">Clear</span>
             </button>
           </div>
 
           <div class="input-with-btn">
-            <input type="text" id="scannerManualCode" class="form-input ltr-code" placeholder="Scan or type QR / GTIN / Code..." oninput="handleScannerManualInput(event)" onkeydown="handleScannerManualInputKey(event)" />
-            <button type="button" class="btn btn-primary" onclick="processManualScannerCode()">Add</button>
+            <input type="text" id="scannerManualCode" class="form-input ltr-code" placeholder="Scan or type QR / GTIN / Code..." data-i18n-placeholder="phManualQr" oninput="handleScannerManualInput(event)" onkeydown="handleScannerManualInputKey(event)" />
+            <button type="button" class="btn btn-primary" onclick="processManualScannerCode()" data-i18n="scannerManualAddBtn">Add</button>
           </div>
           <div id="scannerSearchSuggestions" style="max-height:180px; overflow-y:auto;"></div>
           <div id="scannerStatusBanner" style="font-size:0.8rem; color:var(--text-muted); padding:6px 10px; background:var(--bg-page); border-radius:8px; border:1px solid var(--border);">
@@ -753,7 +771,7 @@
   </div>
 
   <!-- ==================== MODAL: Link Unregistered GTIN ==================== -->
-  <div id="modalLinkGtin" class="mirs-modal-backdrop">
+  <div id="modalLinkGtin" class="mirs-modal-backdrop" style="z-index: 200050;">
     <div class="mirs-modal">
       <div class="card-header">
         <div class="card-title"><i class="fa-solid fa-link" style="color:var(--orange-500);"></i> Link GTIN / Barcode to Item</div>
@@ -810,10 +828,10 @@
   <div id="queueHistoryModal" class="mirs-modal-backdrop">
     <div class="mirs-modal wide">
       <div class="card-header">
-        <div class="card-title"><i class="fa-solid fa-clock-rotate-left" style="color:var(--orange-500);"></i> Dispensing Queue History</div>
+        <div class="card-title"><i class="fa-solid fa-clock-rotate-left" style="color:var(--orange-500);"></i> <span data-i18n="qhTitle">Dispensing Queue History</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('queueHistoryModal')">✕</button>
       </div>
-      <input type="text" id="queueHistorySearchInput" class="form-input bidi-text" placeholder="🔍 Search queue history (Name / ID / Approval / Policy / Company)..." oninput="renderQueueHistoryModalBody()" style="margin-bottom:10px;" />
+      <input type="text" id="queueHistorySearchInput" class="form-input bidi-text" placeholder="🔍 Search queue history (Name / ID / Approval / Policy / Company)..." data-i18n-placeholder="phSearchMain" oninput="renderQueueHistoryModalBody()" style="margin-bottom:10px;" />
       <div id="queueHistoryBody" style="max-height:420px; overflow-y:auto;"></div>
     </div>
   </div>
@@ -822,31 +840,31 @@
   <div id="refillCompleteModal" class="mirs-modal-backdrop">
     <div class="mirs-modal">
       <div class="card-header">
-        <div class="card-title"><i class="fa-solid fa-circle-check" style="color:var(--emerald-600);"></i> Confirm Dispense &amp; Update Next Refill</div>
+        <div class="card-title"><i class="fa-solid fa-circle-check" style="color:var(--emerald-600);"></i> <span data-i18n="rcTitle">Confirm Dispense &amp; Update Next Refill</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('refillCompleteModal')">✕</button>
       </div>
       <input type="hidden" id="completePatientId" />
       <div class="form-grid" style="margin-bottom:14px;">
         <div class="form-group">
-          <label class="form-label">Actual Dispense Date</label>
+          <label class="form-label" data-i18n="rcDispDate">Actual Dispense Date</label>
           <input type="date" id="completeDispenseDate" class="form-input" onchange="recalcCompleteNextRefill()" />
         </div>
         <div class="form-group">
-          <label class="form-label">Refill Duration (Max 3 Months)</label>
+          <label class="form-label" data-i18n="rcDuration">Refill Duration (Max 3 Months)</label>
           <select id="completeRefillDays" class="form-select" onchange="recalcCompleteNextRefill()">
-            <option value="28">1 Month (28 Days)</option>
-            <option value="56">2 Months (56 Days)</option>
-            <option value="84">3 Months Max (84 Days)</option>
+            <option value="28" data-i18n="month1">1 Month (28 Days)</option>
+            <option value="56" data-i18n="month2">2 Months (56 Days)</option>
+            <option value="84" data-i18n="month3">3 Months Max (84 Days)</option>
           </select>
         </div>
         <div class="form-group" style="grid-column: span 2;">
-          <label class="form-label">Next Refill Date (Auto)</label>
+          <label class="form-label" data-i18n="rcNextDate">Next Refill Date (Auto)</label>
           <input type="date" id="completeNextRefillDate" class="form-input" />
         </div>
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px;">
-        <button class="btn btn-outline" onclick="closeModal('refillCompleteModal')">Cancel</button>
-        <button class="btn btn-emerald" onclick="confirmDispenseAndSave()">Confirm &amp; Save</button>
+        <button class="btn btn-outline" onclick="closeModal('refillCompleteModal')" data-i18n="btnCancel">Cancel</button>
+        <button class="btn btn-emerald" onclick="confirmDispenseAndSave()" data-i18n="rcConfirmBtn">Confirm &amp; Save</button>
       </div>
     </div>
   </div>
@@ -855,26 +873,26 @@
   <div id="writePrintModal" class="mirs-modal-backdrop">
     <div class="mirs-modal">
       <div class="card-header">
-        <div class="card-title"><i class="fa-solid fa-print" style="color:var(--orange-500);"></i> Free-Form Thermal Print (Write)</div>
+        <div class="card-title"><i class="fa-solid fa-print" style="color:var(--orange-500);"></i> <span data-i18n="wpTitle">Free-Form Thermal Print (Write)</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('writePrintModal')">✕</button>
       </div>
       <div class="form-grid" style="margin-bottom:12px;">
         <div class="form-group">
-          <label class="form-label">Patient Name / Title</label>
-          <input type="text" id="writePatientName" class="form-input bidi-text" placeholder="Patient name..." />
+          <label class="form-label" data-i18n="wpNameLbl">Patient Name / Title</label>
+          <input type="text" id="writePatientName" class="form-input bidi-text" placeholder="Patient name..." data-i18n-placeholder="phWriteName" />
         </div>
         <div class="form-group">
-          <label class="form-label">Approval / Policy / ID</label>
-          <input type="text" id="writeCodeValue" class="form-input ltr-code" placeholder="APR-..." />
+          <label class="form-label" data-i18n="wpCodeLbl">Approval / Policy / ID</label>
+          <input type="text" id="writeCodeValue" class="form-input ltr-code" placeholder="APR-..." data-i18n-placeholder="phWriteCode" />
         </div>
         <div class="form-group" style="grid-column: span 2;">
-          <label class="form-label">Notes / Instructions</label>
-          <textarea id="writeNoteText" class="form-textarea bidi-text" rows="3" placeholder="Write any instructions or medications..."></textarea>
+          <label class="form-label" data-i18n="wpNotesLbl">Notes / Instructions</label>
+          <textarea id="writeNoteText" class="form-textarea bidi-text" rows="3" placeholder="Write any instructions or medications..." data-i18n-placeholder="phWriteNotes"></textarea>
         </div>
       </div>
       <div style="display:flex; justify-content:flex-end; gap:8px;">
         <button class="btn btn-primary" onclick="executeWritePrint()">
-          <i class="fa-solid fa-print"></i> Print Label
+          <i class="fa-solid fa-print"></i> <span data-i18n="wpPrintBtn">Print Label</span>
         </button>
       </div>
     </div>
@@ -885,13 +903,13 @@
     <div class="mirs-modal" style="border-top-color: var(--red-600);">
       <div class="card-header">
         <div class="card-title" style="color: var(--red-600);">
-          <i class="fa-solid fa-bell fa-shake"></i> Insurance Refill Reminder!
+          <i class="fa-solid fa-bell fa-shake"></i> <span data-i18n="alarmTitle">Insurance Refill Reminder!</span>
         </div>
       </div>
       <div id="alarmModalBody" style="margin-bottom:16px;"></div>
       <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
-        <button class="btn btn-outline" onclick="snoozeActiveAlarm()">Snooze 10m</button>
-        <button class="btn btn-emerald" onclick="dismissActiveAlarm()">Done / Dismiss</button>
+        <button class="btn btn-outline" onclick="snoozeActiveAlarm()" data-i18n="alarmSnooze">Snooze 10m</button>
+        <button class="btn btn-emerald" onclick="dismissActiveAlarm()" data-i18n="alarmDismiss">Done / Dismiss</button>
       </div>
     </div>
   </div>
@@ -904,12 +922,12 @@
           <img src="logo.svg" alt="MIRS" width="30" height="30" />
           <div>
             <div style="font-weight:900; font-size:1rem;">
-              MIRS ATTACHMENTS <span class="mirs-brand-badge">1-YEAR ARCHIVE</span>
+              <span data-i18n="attHeader">MIRS ATTACHMENTS</span> <span class="mirs-brand-badge" data-i18n="attBadge">1-YEAR ARCHIVE</span>
             </div>
-            <div id="attachModalSubtitle" style="font-size:0.75rem; color:#cbd5e1;">Images &amp; PDF Documents</div>
+            <div id="attachModalSubtitle" style="font-size:0.75rem; color:#cbd5e1;" data-i18n="attSub">Images &amp; PDF Documents</div>
           </div>
         </div>
-        <button type="button" class="btn btn-sm btn-danger" onclick="closeModal('attachmentsModal')">✕ Close</button>
+        <button type="button" class="btn btn-sm btn-danger" onclick="closeModal('attachmentsModal')">✕ <span data-i18n="btnClose">Close</span></button>
       </div>
 
       <div class="attach-body">
@@ -927,13 +945,13 @@
                 <div class="css-art-sheet-lines"></div>
               </div>
             </div>
-            <div style="font-weight:800; font-size:0.86rem; color:var(--navy-900);">Drop Images or PDFs Here</div>
-            <div style="font-size:0.74rem; color:var(--text-muted);">Saved in Cloud for 1 Year (365 Days)</div>
+            <div style="font-weight:800; font-size:0.86rem; color:var(--navy-900);" data-i18n="attDropTitle">Drop Images or PDFs Here</div>
+            <div style="font-size:0.74rem; color:var(--text-muted);" data-i18n="attDropSub">Saved in Cloud for 1 Year (365 Days)</div>
             <input type="file" id="attachFileInput" multiple accept="image/*,.pdf" style="display:none;" onchange="handleAttachFilesSelected(event)" />
           </div>
 
           <div style="font-weight:800; font-size:0.84rem; color:var(--navy-900);">
-            Attached Files (<span id="attachCountBadge">0</span>)
+            <span data-i18n="attListLbl">Attached Files</span> (<span id="attachCountBadge">0</span>)
           </div>
           <div class="attach-grid" id="attachGalleryGrid"></div>
         </div>
@@ -941,7 +959,7 @@
         <!-- Right Preview Pane: Image Zoom & Embedded PDF Viewer -->
         <div class="attach-preview-pane">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <strong id="attachPreviewTitle" style="color:var(--navy-900); font-size:0.95rem;">Select a file to preview</strong>
+            <strong id="attachPreviewTitle" style="color:var(--navy-900); font-size:0.95rem;" data-i18n="attSelectPreview">Select a file to preview</strong>
             <div style="display:flex; gap:6px; align-items:center;" id="attachPreviewControls">
               <button type="button" class="btn btn-sm btn-outline" onclick="zoomAttachPreview(-0.3)">➖</button>
               <button type="button" class="btn btn-sm btn-primary" onclick="resetAttachPreviewZoom()">100%</button>
@@ -954,7 +972,7 @@
           <div class="attach-preview-stage" id="attachPreviewStage" onwheel="handleAttachPreviewWheel(event)">
             <div style="text-align:center; color:var(--text-muted); padding:24px;">
               <i class="fa-solid fa-photo-film fa-3x" style="color:var(--orange-500); margin-bottom:10px;"></i>
-              <p>Click any image or PDF on the left to preview &amp; zoom here.</p>
+              <p data-i18n="attEmptyHint">Click any image or PDF on the left to preview &amp; zoom here.</p>
             </div>
           </div>
         </div>
@@ -973,9 +991,9 @@
         <img id="lightboxImg" src="" alt="Product" />
       </div>
       <div style="display:flex; justify-content:center; gap:8px; margin-top:12px;">
-        <button type="button" class="btn btn-sm btn-outline" onclick="zoomLightbox(-0.3)">➖ Zoom Out</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="zoomLightbox(-0.3)" data-i18n="lbZoomOut">➖ Zoom Out</button>
         <button type="button" class="btn btn-sm btn-primary" onclick="resetLightboxZoom()">100%</button>
-        <button type="button" class="btn btn-sm btn-orange" onclick="zoomLightbox(0.3)">➕ Zoom In</button>
+        <button type="button" class="btn btn-sm btn-orange" onclick="zoomLightbox(0.3)" data-i18n="lbZoomIn">➕ Zoom In</button>
       </div>
     </div>
   </div>
@@ -985,27 +1003,27 @@
     <div class="mirs-modal wide" style="max-width:760px;">
       <div class="card-header">
         <div>
-          <div class="card-title"><i class="fa-solid fa-pills" style="color:var(--orange-500);"></i> Patient Medications (Drugs)</div>
+          <div class="card-title"><i class="fa-solid fa-pills" style="color:var(--orange-500);"></i> <span data-i18n="dmTitle">Patient Medications (Drugs)</span></div>
           <div id="dmSubtitle" style="font-size:0.78rem; color:var(--text-muted);"></div>
         </div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('drugsManagerModal')">✕</button>
       </div>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-        <input type="text" id="dmSearchInput" class="form-input bidi-text" style="flex:1; min-width:200px;" placeholder="🔍 Search drug by name, active ingredient, or code..." oninput="renderDmSearchResults()" />
+        <input type="text" id="dmSearchInput" class="form-input bidi-text" style="flex:1; min-width:200px;" placeholder="🔍 Search drug by name, active ingredient, or code..." data-i18n-placeholder="phDmSearch" oninput="renderDmSearchResults()" />
         <button type="button" class="btn btn-orange" onclick="openScannerFromDrugsManager()">
-          <i class="fa-solid fa-qrcode"></i> Scan QR
+          <i class="fa-solid fa-qrcode"></i> <span data-i18n="btnScanDrugs">Scan QR</span>
         </button>
       </div>
       <div id="dmSearchResults" style="max-height:180px; overflow-y:auto; display:flex; flex-direction:column; gap:5px; margin-bottom:12px;"></div>
 
       <div style="font-weight:800; font-size:0.86rem; color:var(--navy-900); margin-bottom:8px;">
-        Attached Drugs (<span id="dmCountBadge">0</span>)
+        <span data-i18n="dmAttachedLbl">Attached Drugs</span> (<span id="dmCountBadge">0</span>)
       </div>
       <div id="dmAttachedList" style="max-height:340px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
 
       <div style="display:flex; justify-content:flex-end; gap:8px;">
-        <button type="button" class="btn btn-primary" onclick="closeModal('drugsManagerModal')">Done</button>
+        <button type="button" class="btn btn-primary" onclick="closeModal('drugsManagerModal')" data-i18n="btnDone">Done</button>
       </div>
     </div>
   </div>
@@ -1014,7 +1032,7 @@
   <div id="thermalPrintModal" class="mirs-modal-backdrop" style="z-index: 200045;">
     <div class="mirs-modal" style="max-width:500px;">
       <div class="card-header">
-        <div class="card-title"><i class="fa-solid fa-print" style="color:var(--orange-500);"></i> Thermal Label Preview</div>
+        <div class="card-title"><i class="fa-solid fa-print" style="color:var(--orange-500);"></i> <span data-i18n="tpTitle">Thermal Label Preview</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('thermalPrintModal')">✕</button>
       </div>
 
@@ -1024,10 +1042,10 @@
       </div>
 
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px;">
-        <button type="button" class="btn btn-outline" id="tpTypeLabel" onclick="setTpPrinterType('label')" style="border-color:var(--navy-900); background:var(--navy-50);">
+        <button type="button" class="btn btn-outline" id="tpTypeLabel" onclick="setTpPrinterType('label')" style="border-color:var(--navy-900); background:var(--navy-50);" data-i18n="tpLabelPrinter">
           🏷️ Label Printer
         </button>
-        <button type="button" class="btn btn-outline" id="tpTypeRoll" onclick="setTpPrinterType('epson')">
+        <button type="button" class="btn btn-outline" id="tpTypeRoll" onclick="setTpPrinterType('epson')" data-i18n="tpRollPrinter">
           🧾 80mm Roll
         </button>
       </div>
@@ -1035,9 +1053,9 @@
       <div id="tpPreviewStage" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px;"></div>
 
       <div style="display:flex; gap:8px;">
-        <button type="button" class="btn btn-outline" style="flex:1;" onclick="closeModal('thermalPrintModal')">Cancel</button>
+        <button type="button" class="btn btn-outline" style="flex:1;" onclick="closeModal('thermalPrintModal')" data-i18n="btnCancel">Cancel</button>
         <button type="button" class="btn btn-primary" style="flex:2;" onclick="executeThermalModalPrint()">
-          <i class="fa-solid fa-print"></i> Print Now
+          <i class="fa-solid fa-print"></i> <span data-i18n="tpPrintNow">Print Now</span>
         </button>
       </div>
     </div>
@@ -1055,9 +1073,9 @@
       <div id="qrDisplayRawText" class="ltr-code" style="font-size:0.75rem; word-break:break-all; background:var(--bg-page); padding:8px; border-radius:8px; border:1px solid var(--border); margin-bottom:12px;"></div>
       <div style="display:flex; gap:8px; justify-content:center;">
         <button type="button" class="btn btn-primary" onclick="copyTextToClipboard(document.getElementById('qrDisplayRawText').textContent)">
-          <i class="fa-solid fa-copy"></i> Copy Data
+          <i class="fa-solid fa-copy"></i> <span data-i18n="btnCopy">Copy Data</span>
         </button>
-        <button type="button" class="btn btn-outline" onclick="closeModal('qrCodeDisplayModal')">Close</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('qrCodeDisplayModal')" data-i18n="btnClose">Close</button>
       </div>
     </div>
   </div>
@@ -1066,14 +1084,14 @@
   <div id="cssArtBlockModal" class="mirs-modal-backdrop" style="z-index: 200055;">
     <div class="mirs-modal" style="max-width:420px; text-align:center; border-top-color:var(--red-600);">
       <div class="css-art-block-shield">⛔</div>
-      <h3 style="color:var(--navy-900); font-weight:900; margin-bottom:6px;">Block Patient</h3>
-      <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;">
+      <h3 style="color:var(--navy-900); font-weight:900; margin-bottom:6px;" data-i18n="blockTitle">Block Patient</h3>
+      <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:12px;" data-i18n="blockDesc">
         اكتب سبب الحظر (سيظهر فوق الكارت وفي الطابور بدون حذف المريض من الطابور):
       </p>
-      <input type="text" id="cssArtBlockReasonInput" class="form-input bidi-text" placeholder="مثال: رافض الصرف من الفرع..." style="margin-bottom:14px;" />
+      <input type="text" id="cssArtBlockReasonInput" class="form-input bidi-text" placeholder="مثال: رافض الصرف من الفرع..." data-i18n-placeholder="phBlockReason" style="margin-bottom:14px;" />
       <div style="display:flex; gap:10px; justify-content:center;">
-        <button type="button" class="btn btn-outline" onclick="closeModal('cssArtBlockModal')">Cancel</button>
-        <button type="button" class="btn btn-danger" style="background:var(--red-600); color:#fff;" onclick="confirmCssArtBlock()">⛔ Confirm Block</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('cssArtBlockModal')" data-i18n="btnCancel">Cancel</button>
+        <button type="button" class="btn btn-danger" style="background:var(--red-600); color:#fff;" onclick="confirmCssArtBlock()" data-i18n="blockConfirmBtn">⛔ Confirm Block</button>
       </div>
     </div>
   </div>
@@ -1095,11 +1113,11 @@
       <div class="css-art-trash-wrap">
         <div class="css-art-bin"></div>
       </div>
-      <h3 id="cssArtConfirmTitle" style="color:var(--navy-900); font-weight:900; margin-bottom:8px;">Confirm Action</h3>
+      <h3 id="cssArtConfirmTitle" style="color:var(--navy-900); font-weight:900; margin-bottom:8px;" data-i18n="confirmActionTitle">Confirm Action</h3>
       <p id="cssArtConfirmMsg" style="font-size:0.88rem; color:var(--text-muted); margin-bottom:18px; white-space:pre-line;"></p>
       <div style="display:flex; gap:10px; justify-content:center;">
-        <button type="button" class="btn btn-outline" id="cssArtCancelBtn" style="min-width:110px;">Cancel</button>
-        <button type="button" class="btn btn-danger" id="cssArtOkBtn" style="min-width:110px; background:var(--red-600); color:#fff;">Confirm</button>
+        <button type="button" class="btn btn-outline" id="cssArtCancelBtn" style="min-width:110px;" data-i18n="btnCancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="cssArtOkBtn" style="min-width:110px; background:var(--red-600); color:#fff;" data-i18n="confirmBtn">Confirm</button>
       </div>
     </div>
   </div>
