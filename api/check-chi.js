@@ -32,18 +32,21 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const chiRes = await fetch('https://www.chi.gov.sa/servicesdirectory/pages/eservices-checkinsurance.aspx?servicename=checkinsurance', {
+    const iaRes = await fetch('https://www.ia.gov.sa/ar/CheckHealthInsurance', {
       method: 'GET',
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
       }
     });
-    const html = await chiRes.text();
-    const hasCaptchaOrWaf = /captcha|recaptcha|turnstile|__REQUESTDIGEST|Access Denied/i.test(html);
+    const html = await iaRes.text();
+    const hasCaptchaOrWaf = /recaptcha|grecaptcha|__VIEWSTATE|__doPostBack/i.test(html);
 
     return res.status(200).json({
       requiresPortalOrApi: true,
-      blockedBy: hasCaptchaOrWaf ? 'CHI Portal requires CAPTCHA / SharePoint session token' : 'No CHI_UPSTREAM_API_URL configured',
+      portalUrl: 'https://www.ia.gov.sa/ar/CheckHealthInsurance',
+      blockedBy: hasCaptchaOrWaf
+        ? 'بوابة هيئة التأمين (ia.gov.sa) محمية بـ Google reCAPTCHA v3 — افتح البوابة للتحقق أو اربط API رسمي'
+        : 'No CHI_UPSTREAM_API_URL configured',
       nationalId,
       policyNumber
     });

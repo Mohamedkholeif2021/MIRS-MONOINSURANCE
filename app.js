@@ -284,7 +284,15 @@ const I18N = {
     qqpTitleNew: 'New Patient — Add to Queue & Print',
     qqpTitleEdit: 'Edit Patient — Add to Queue & Print',
     qqpSaveAndPrint: '✅ Save, Add to Queue & Print Label',
-    btnPrintSelected: 'Print Selected'
+    btnPrintSelected: 'Print Selected',
+    thPhone: 'Mobile',
+    phColPhone: 'Mobile...',
+    thFridge: 'Fridge',
+    lblFridge: '❄️ Fridge',
+    lblNormal: '⚪ Normal',
+    qqpFridgeLabel: 'Fridge / Insulin Item (Light Orange Highlight)',
+    lblAllCompanies: 'All Companies',
+    btnOpenIaPortal: 'Open IA Portal (Auto-Copy ID)'
   },
   ar: {
     authLoginTab: 'تسجيل الدخول',
@@ -544,7 +552,15 @@ const I18N = {
     qqpTitleNew: 'مريض جديد — إضافة للطابور وطباعة ملصق',
     qqpTitleEdit: 'تعديل بيانات المريض — إضافة للطابور وطباعة',
     qqpSaveAndPrint: '✅ حفظ وإضافة للطابور وطباعة الملصق',
-    btnPrintSelected: 'طباعة المحدد'
+    btnPrintSelected: 'طباعة المحدد',
+    thPhone: 'رقم الجوال',
+    phColPhone: 'الجوال...',
+    thFridge: 'ثلاجة',
+    lblFridge: '❄️ ثلاجة',
+    lblNormal: '⚪ عادي',
+    qqpFridgeLabel: 'صنف ثلاجة / أنسولين (تمييز برتقالي فاتح)',
+    lblAllCompanies: 'جميع الشركات',
+    btnOpenIaPortal: 'فتح بوابة هيئة التأمين (نسخ الهوية)'
   }
 };
 
@@ -1118,6 +1134,114 @@ async function verifyInsurancePolicyAPI() {
 }
 
 let chiTargetPatientId = null;
+let chiActiveNationalId = '';
+let chiActiveExtraMeta = {};
+
+function openQuickIaPolicyCheck() {
+  const q = (document.getElementById('searchInput')?.value || '').trim();
+  const match = q ? patients.find(p => p.nationalId === q || p.policyNumber === q || (p.patientName || '').toLowerCase() === q.toLowerCase()) : null;
+  if (match) {
+    checkPatientPolicyFromCard(match.id);
+    return;
+  }
+  const typed = /^\d{6,15}$/.test(q) ? q : (window.prompt(currentLang === 'ar' ? 'أدخل رقم الهوية / الإقامة للاستعلام:' : 'Enter National / Iqama ID to check:', '') || '').trim();
+  if (!typed) return;
+  const existing = patients.find(p => p.nationalId === typed);
+  if (existing) {
+    checkPatientPolicyFromCard(existing.id);
+    return;
+  }
+  chiTargetPatientId = null;
+  chiActiveNationalId = typed;
+  openChiCompareModal({ policyNumber: '', insuranceCompany: '', policyStartDate: '', policyEndDate: '', nationalId: typed }, true, currentLang === 'ar' ? 'بوابة هيئة التأمين (ia.gov.sa) — اضغط لفتح البوابة بنسخ الهوية تلقائياً أو أدخل البيانات:' : 'IA Portal (ia.gov.sa) — open portal with auto-copied ID or enter details:', null);
+}
+
+let _iaPopupRef = null;
+function openIaPortalWithId() {
+  const id = (chiActiveNationalId || document.getElementById('nationalId')?.value || '').trim();
+  if (id && typeof copyTextToClipboard === 'function') {
+    copyTextToClipboard(id);
+    showToast(currentLang === 'ar' ? `📋 تم نسخ الهوية (${id}) — الصقها في نافذة هيئة التأمين` : `📋 Copied ID (${id}) — paste in IA Portal`);
+  }
+  const w = Math.min(920, Math.floor((window.screen?.availWidth || 1200) * 0.65));
+  const h = Math.min(780, Math.floor((window.screen?.availHeight || 900) * 0.85));
+  const left = Math.max(0, Math.floor(((window.screen?.availWidth || 1200) - w) / 2));
+  const top = Math.max(0, Math.floor(((window.screen?.availHeight || 900) - h) / 2));
+  const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`;
+
+  try {
+    _iaPopupRef = window.open('https://www.ia.gov.sa/ar/CheckHealthInsurance', 'MIRS_IA_PORTAL', features);
+    if (_iaPopupRef && typeof _iaPopupRef.focus === 'function') {
+      _iaPopupRef.focus();
+    } else if (!_iaPopupRef) {
+      window.open('https://www.ia.gov.sa/ar/CheckHealthInsurance', '_blank', 'noopener');
+    }
+  } catch {
+    window.open('https://www.ia.gov.sa/ar/CheckHealthInsurance', '_blank', 'noopener');
+  }
+}
+
+function buildIaPolicyCardHtml({ company, policyNumber, nationalId, beneficiaryType, className, networkNum, deductible, maxLimit, uploadDate, startDate, endDate }) {
+  const logoHtml = getInsuranceCompanyLogoHtml(company, 34);
+  const ar = currentLang === 'ar';
+  return `
+    <div class="ia-policy-card">
+      <div class="ia-policy-card-header">
+        <div style="display:flex; align-items:center; gap:10px;">
+          ${logoHtml}
+          <div>
+            <small style="display:block; font-size:0.7rem; opacity:0.85; font-weight:700;">${ar ? 'شركة التأمين' : 'Insurance Company'}</small>
+            <strong style="font-size:1rem; font-weight:900;">${escapeHtml(company || (ar ? 'غير محددة' : 'Not Specified'))}</strong>
+          </div>
+        </div>
+        <span class="badge" style="background:rgba(255,255,255,0.85); color:#14532d; font-weight:800;">IA • هيئة التأمين</span>
+      </div>
+      <div class="ia-policy-card-body">
+        <div class="ia-info-grid">
+          <div class="ia-info-item"><small>${ar ? 'رقم الوثيقة' : 'Policy #'}</small><strong class="ltr-code">${escapeHtml(policyNumber || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'رقم الشبكة' : 'Network #'}</small><strong class="ltr-code">${escapeHtml(networkNum || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'نوع المستفيد' : 'Beneficiary'}</small><strong>${escapeHtml(beneficiaryType || 'Primary')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'نسبة التحمل' : 'Deductible'}</small><strong>${escapeHtml(deductible || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'رقم المستفيد' : 'National ID'}</small><strong class="ltr-code">${escapeHtml(nationalId || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'الحد الأقصى' : 'Max Limit'}</small><strong>${escapeHtml(maxLimit || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'اسم الفئة' : 'Class'}</small><strong>${escapeHtml(className || '—')}</strong></div>
+        </div>
+        <div class="ia-timeline-box">
+          <div style="font-size:0.75rem; color:#6b7280; font-weight:700; text-align:center;">${ar ? 'الجدول الزمني للوثيقة' : 'Policy Timeline'}</div>
+          <div class="ia-timeline-track">
+            <div class="ia-tl-step">
+              <div class="ia-tl-dot">🕒</div>
+              <small>${ar ? 'تاريخ الرفع' : 'Uploaded'}</small>
+              <strong class="ltr-code">${escapeHtml(uploadDate || '—')}</strong>
+            </div>
+            <div class="ia-tl-step">
+              <div class="ia-tl-dot active">▶</div>
+              <small>${ar ? 'تاريخ الإصدار' : 'Start Date'}</small>
+              <strong class="ltr-code">${escapeHtml(startDate || '—')}</strong>
+            </div>
+            <div class="ia-tl-step">
+              <div class="ia-tl-dot">📅</div>
+              <small>${ar ? 'تاريخ الانتهاء' : 'End Date'}</small>
+              <strong class="ltr-code">${escapeHtml(endDate || '—')}</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function refreshIaCardPreview() {
+  const stage = document.getElementById('iaLiveCardStage');
+  if (!stage) return;
+  stage.innerHTML = buildIaPolicyCardHtml({
+    company: document.getElementById('chiNewCompany')?.value.trim() || '',
+    policyNumber: document.getElementById('chiNewPolicy')?.value.trim() || '',
+    nationalId: chiActiveNationalId,
+    startDate: document.getElementById('chiNewStart')?.value || '',
+    endDate: document.getElementById('chiNewEnd')?.value || '',
+    ...chiActiveExtraMeta
+  });
+}
 
 async function checkPatientPolicyFromCard(patientId) {
   const p = patients.find(x => x.id === patientId);
@@ -1154,10 +1278,19 @@ async function checkPatientPolicyFromCard(patientId) {
 
 function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', targetPatient = null) {
   if (!targetPatient) chiTargetPatientId = null;
-  const curPol = targetPatient ? (targetPatient.policyNumber || '') : document.getElementById('policyNumber').value.trim();
-  const curComp = targetPatient ? (targetPatient.insuranceCompany || '') : document.getElementById('insuranceCompany').value.trim();
-  const curStart = targetPatient ? (targetPatient.policyStartDate || '') : document.getElementById('policyStartDate').value;
-  const curEnd = targetPatient ? (targetPatient.policyEndDate || '') : document.getElementById('policyEndDate').value;
+  const curPol = targetPatient ? (targetPatient.policyNumber || '') : (document.getElementById('policyNumber')?.value.trim() || '');
+  const curComp = targetPatient ? (targetPatient.insuranceCompany || '') : (document.getElementById('insuranceCompany')?.value.trim() || '');
+  const curStart = targetPatient ? (targetPatient.policyStartDate || '') : (document.getElementById('policyStartDate')?.value || '');
+  const curEnd = targetPatient ? (targetPatient.policyEndDate || '') : (document.getElementById('policyEndDate')?.value || '');
+  chiActiveNationalId = targetPatient ? (targetPatient.nationalId || '') : (chiData.nationalId || document.getElementById('nationalId')?.value.trim() || '');
+  chiActiveExtraMeta = {
+    beneficiaryType: chiData.beneficiaryType || 'Primary',
+    className: chiData.className || '—',
+    networkNum: chiData.networkNum || '—',
+    deductible: chiData.deductible || '—',
+    maxLimit: chiData.maxLimit || '—',
+    uploadDate: chiData.uploadDate || ''
+  };
 
   document.getElementById('chiNewPolicy').value = chiData.policyNumber || curPol || '';
   document.getElementById('chiNewCompany').value = chiData.insuranceCompany || curComp || '';
@@ -1171,14 +1304,13 @@ function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', ta
   );
 
   document.getElementById('chiCompareBody').innerHTML = `
-    <div class="badge ${isDiff ? 'badge-orange' : 'badge-navy'}" style="margin-bottom:8px;">
+    <div id="iaLiveCardStage"></div>
+    <div class="badge ${isDiff ? 'badge-orange' : 'badge-navy'}" style="margin-bottom:6px; white-space:normal; line-height:1.4;">
       ${isManualOrBlocked
-        ? `ℹ️ ${escapeHtml(reason || (currentLang === 'ar' ? 'التحقق يتطلب رمز تحقق بشري / مفتاح — أدخل أو عدّل البيانات أدناه:' : 'CHI requires CAPTCHA/API key — enter or update below:'))}`
+        ? `ℹ️ ${escapeHtml(reason || (currentLang === 'ar' ? 'بوابة هيئة التأمين محمية بـ reCAPTCHA — افتح البوابة للتحقق أو عدّل البيانات أدناه:' : 'IA Portal uses reCAPTCHA — open portal to check or edit below:'))}`
         : (isDiff ? t('chiDiffWarn') : t('chiReviewOk'))}
-    </div>
-    <div style="font-size:0.8rem; color:var(--text-muted); background:var(--bg-page); padding:8px; border-radius:8px;">
-      <strong>${t('chiCurrentLbl')}</strong> ${t('lblPolShort')} ${escapeHtml(curPol || '—')} | ${escapeHtml(curComp || '—')} | ${curStart || '—'} → ${curEnd || '—'}
     </div>`;
+  refreshIaCardPreview();
   document.getElementById('chiCompareModal').classList.add('open');
 }
 
@@ -1394,9 +1526,23 @@ function setFilter(f) {
 
 function clearFilters() {
   document.getElementById('searchInput').value = '';
+  const compEl = document.getElementById('filterCompany');
+  if (compEl) compEl.value = '';
   document.getElementById('filterDateFrom').value = '';
   document.getElementById('filterDateTo').value = '';
   setFilter('all');
+}
+
+function populateCompanyFilterDropdown() {
+  const sel = document.getElementById('filterCompany');
+  if (!sel) return;
+  const prev = sel.value;
+  const companies = Array.from(new Set(
+    patients.map(p => (p.insuranceCompany || '').trim()).filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b));
+  sel.innerHTML = `<option value="">${t('lblAllCompanies')}</option>` +
+    companies.map(c => `<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`).join('');
+  if (prev && companies.includes(prev)) sel.value = prev;
 }
 
 function refreshAllViews() {
@@ -1421,7 +1567,9 @@ function renderPatients() {
     return st === 'expired' || st === 'expiring';
   }).length;
 
+  populateCompanyFilterDropdown();
   const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+  const fComp = (document.getElementById('filterCompany')?.value || '').trim().toLowerCase();
   const dFrom = document.getElementById('filterDateFrom')?.value || '';
   const dTo = document.getElementById('filterDateTo')?.value || '';
 
@@ -1430,6 +1578,7 @@ function renderPatients() {
       const hay = `${p.nationalId} ${p.patientName} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany} ${p.phoneNumber}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
+    if (fComp && (p.insuranceCompany || '').trim().toLowerCase() !== fComp) return false;
     if (dFrom && p.nextRefillDate < dFrom) return false;
     if (dTo && p.nextRefillDate > dTo) return false;
 
@@ -1505,14 +1654,18 @@ function renderPatients() {
           </span>
         </div>
 
-        <!-- Box 2: Insurance Policy Company + Separate Start/End Date Boxes + Remaining Circle -->
+        <!-- Box 2: Insurance Policy Company + Logo + Check Button + Start/End Date Boxes -->
         <div class="policy-banner ${pol.state}" style="align-items:center;">
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:170px; background:rgba(255,255,255,0.88);"
+              ${getInsuranceCompanyLogoHtml(p.insuranceCompany, 26)}
+              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:155px; background:rgba(255,255,255,0.88);"
                      placeholder="${t('phCompany')}" value="${escapeAttr(p.insuranceCompany || '')}"
                      onfocus="renderCardCompChips('${p.id}')" oninput="renderCardCompChips('${p.id}'); markCardDirty('${p.id}');" />
               <span class="badge ${pol.badgeClass}">${pol.label}</span>
+              <button type="button" class="btn btn-sm btn-primary" style="padding:2px 8px; font-size:0.72rem;" onclick="checkPatientPolicyFromCard('${p.id}')" title="${t('btnCheckPolicy')}">
+                <i class="fa-solid fa-shield-halved"></i> ${t('btnCheckPolicy')}
+              </button>
             </div>
             <div id="card-comp-sug-${p.id}" style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;"></div>
             <div class="policy-dates-grid">
@@ -1860,14 +2013,23 @@ async function addToQueue(id, autoOpenPrint = false) {
 async function addDueTodayToQueue() {
   const today = new Date().toISOString().split('T')[0];
   const due = patients.filter(p => p.nextRefillDate === today && !p.inQueue && !p.isBlocked);
-  if (due.length === 0) return showToast('No due-today records outside queue');
+  if (due.length === 0) {
+    return showToast(currentLang === 'ar' ? 'لا توجد حالات مستحقة اليوم خارج الطابور' : 'No due-today records outside queue');
+  }
+  const title = currentLang === 'ar' ? 'تأكيد التحويل للطابور' : 'Confirm Send to Queue';
+  const msg = currentLang === 'ar'
+    ? `هل تريد إرسال (${due.length}) حالة مستحقة اليوم إلى طابور الصرف؟\n(ستبقى الكروت ظاهرة في مستحق اليوم لتتمكن من تعديل تاريخ الـ Refill بحرية)`
+    : `Send (${due.length}) due-today record(s) to the Dispensing Queue?\n(Cards stay visible in Due Today so you can still edit their refill dates)`;
+  const ok = await showCssArtConfirm(title, msg);
+  if (!ok) return;
+
   for (const p of due) {
     p.inQueue = true;
     p.queueNumber = getNextUniqueQueueNumber();
     await persistPatient(p);
   }
   refreshAllViews();
-  showToast(`✅ Added ${due.length} due records to Queue`);
+  showToast(currentLang === 'ar' ? `✅ تم إرسال ${due.length} حالة إلى الطابور` : `✅ Added ${due.length} due records to Queue`);
 }
 
 let lastAddedQueueNumber = null;
@@ -1933,17 +2095,19 @@ function renderQueue() {
   const gq = (document.getElementById('queueTableSearchInput')?.value || '').trim().toLowerCase();
   const cNum = (document.getElementById('qColNum')?.value || '').trim().toLowerCase();
   const cPat = (document.getElementById('qColPatient')?.value || '').trim().toLowerCase();
+  const cPhone = (document.getElementById('qColPhone')?.value || '').trim().toLowerCase();
   const cApr = (document.getElementById('qColApr')?.value || '').trim().toLowerCase();
   const cPol = (document.getElementById('qColPol')?.value || '').trim().toLowerCase();
   const cComp = (document.getElementById('qColComp')?.value || '').trim().toLowerCase();
 
   const queued = allQueued.filter(p => {
     if (gq) {
-      const hay = `${p.queueNumber} ${p.patientName} ${p.nationalId} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany}`.toLowerCase();
+      const hay = `${p.queueNumber} ${p.patientName} ${p.nationalId} ${p.phoneNumber} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany}`.toLowerCase();
       if (!hay.includes(gq)) return false;
     }
     if (cNum && !String(p.queueNumber || '').toLowerCase().includes(cNum)) return false;
     if (cPat && !`${p.patientName || ''} ${p.nationalId || ''}`.toLowerCase().includes(cPat)) return false;
+    if (cPhone && !String(p.phoneNumber || '').toLowerCase().includes(cPhone)) return false;
     if (cApr && !String(p.approvalNumber || '').toLowerCase().includes(cApr)) return false;
     if (cPol && !String(p.policyNumber || '').toLowerCase().includes(cPol)) return false;
     if (cComp && !String(p.insuranceCompany || '').toLowerCase().includes(cComp)) return false;
@@ -1954,16 +2118,18 @@ function renderQueue() {
   const tbody = document.getElementById('dispensingQueueBody');
   if (!tbody) return;
   if (queued.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--text-muted);">${t('queueEmpty')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:30px; color:var(--text-muted);">${t('queueEmpty')}</td></tr>`;
     updateQueueSelectionUI();
     return;
   }
 
   tbody.innerHTML = queued.map(p => {
-    const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
+    const isFridge = p.cardColor === '#fff7ed' || p.cardColor === '#ffedd5';
+    const rowBg = p.isBlocked ? '#fef2f2' : (isFridge ? '#fff7ed' : '#ffffff');
     const isChecked = selectedQueueIds.has(p.id);
+    const drugsCount = p.drugsList?.length || 0;
     return `
-      <tr id="queue-row-${p.queueNumber}" style="background:${p.isBlocked ? '#fef2f2' : (p.cardColor || '#fff')};">
+      <tr id="queue-row-${p.queueNumber}" style="background:${rowBg};">
         <td style="text-align:center;">
           <input type="checkbox" class="queue-row-chk" ${isChecked ? 'checked' : ''} onchange="toggleQueueRowSelect('${p.id}', this.checked)" style="width:16px; height:16px; cursor:pointer;" />
         </td>
@@ -1974,27 +2140,26 @@ function renderQueue() {
             ${p.isBlocked ? `<span class="badge badge-red">⛔ ${t('lblBlocked')}</span>` : ''}
           </div>
           <div class="ltr-code" style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.nationalId)}</div>
-          ${p.phoneNumber ? `<div class="ltr-code" style="font-size:0.75rem; color:var(--navy-700);">📱 ${escapeHtml(p.phoneNumber)}</div>` : ''}
           ${p.isBlocked && p.generalNote ? `<div style="font-size:0.72rem; color:var(--red-600); font-weight:700;">📝 ${escapeHtml(p.generalNote)}</div>` : ''}
         </td>
+        <td><span class="ltr-code" style="font-weight:700; color:var(--navy-700);">${escapeHtml(p.phoneNumber || '—')}</span></td>
         <td><strong class="ltr-code">${escapeHtml(p.approvalNumber || '—')}</strong></td>
         <td><span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></td>
         <td class="bidi-text">${escapeHtml(p.insuranceCompany || '—')}</td>
         <td>
-          <div style="display:flex; gap:5px; align-items:center; flex-wrap:nowrap; white-space:nowrap;">
-            <span class="badge badge-navy">${p.drugsList?.length || 0} ${t('btnDrugs')}</span>
-            <span class="badge badge-orange">${totalQrs} QR</span>
-            <button class="btn btn-sm btn-outline" onclick="openDrugsManager('patient', '${p.id}')">${t('btnAddDrugs')}</button>
-            <button class="btn btn-sm btn-orange" onclick="openScannerForTarget('patient', '${p.id}')">📷 ${t('btnQR')}</button>
-          </div>
+          <button class="btn btn-sm ${drugsCount > 0 ? 'btn-primary' : 'btn-outline'}" onclick="openDrugsManager('patient', '${p.id}')" style="white-space:nowrap;">
+            💊 ${t('btnAddDrugs')} (${drugsCount})
+          </button>
         </td>
         <td style="text-align:center;">
-          <input type="color" value="${p.cardColor || '#ffffff'}" onchange="changeQueueColor('${p.id}', this.value)" style="width:30px; height:28px; border:none; cursor:pointer;" />
+          <button type="button" class="btn btn-sm ${isFridge ? 'btn-orange' : 'btn-outline'}" onclick="toggleQueueFridge('${p.id}')" style="white-space:nowrap; ${isFridge ? 'background:#ffedd5; color:#c2410c; border-color:#fdba74;' : ''}">
+            ${isFridge ? t('lblFridge') : t('lblNormal')}
+          </button>
         </td>
         <td>
           <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
-            <button class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')" title="${t('btnShow')}">👁️ ${t('btnShow')}</button>
-            <button class="btn btn-sm btn-primary" onclick="openQueuePrintModal('${p.id}')" title="${t('tpTitle')}">🖨️</button>
+            <button class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')" title="${t('btnShow')}"><i class="fa-solid fa-up-right-from-square"></i> ${t('btnShow')}</button>
+            <button class="btn btn-sm btn-primary" onclick="openQueuePrintModal('${p.id}')" title="${t('tpTitle')}"><i class="fa-solid fa-print"></i></button>
             <button class="btn btn-sm btn-emerald" onclick="openRefillCompleteModal('${p.id}')">✓ ${t('btnDispense')}</button>
             <button class="btn btn-sm btn-danger" onclick="removeFromQueue('${p.id}')">✕</button>
           </div>
@@ -2002,6 +2167,15 @@ function renderQueue() {
       </tr>`;
   }).join('');
   updateQueueSelectionUI();
+}
+
+async function toggleQueueFridge(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  const isFridge = p.cardColor === '#fff7ed' || p.cardColor === '#ffedd5';
+  p.cardColor = isFridge ? '#ffffff' : '#fff7ed';
+  await persistPatient(p);
+  renderQueue();
 }
 
 function renderQueueSearchSuggestions() {
@@ -2038,7 +2212,7 @@ function renderQueueSearchSuggestions() {
         </div>
       </div>
       <div style="display:flex; gap:5px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')">👁️ ${t('btnShow')}</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')"><i class="fa-solid fa-up-right-from-square"></i> ${t('btnShow')}</button>
         <button type="button" class="btn btn-sm btn-primary" onclick="openQueueQuickPatientModal('${p.id}')">${t('btnEditAndQueue')}</button>
         ${!p.inQueue ? `<button type="button" class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}', true); document.getElementById('queueSearchSuggestions').innerHTML=''; document.getElementById('dispenseSearchInput').value='';">${t('btnAddPlus')}</button>` : ''}
       </div>
@@ -2064,6 +2238,8 @@ function openQueueQuickPatientModal(patientId = null, prefillQuery = '') {
   document.getElementById('qqpPolicyEnd').value = p ? (p.policyEndDate || '') : '';
   document.getElementById('qqpDispensingDate').value = p ? (p.dispensingDate || today) : today;
   document.getElementById('qqpGeneralNote').value = p ? (p.generalNote || '') : '';
+  const fridgeChk = document.getElementById('qqpIsFridge');
+  if (fridgeChk) fridgeChk.checked = Boolean(p && (p.cardColor === '#fff7ed' || p.cardColor === '#ffedd5'));
 
   const days = p && [28, 56, 84].includes(Number(p.refillPeriod)) ? Number(p.refillPeriod) : 28;
   setQuickRefillDays(days, p ? (p.nextRefillDate || '') : '');
@@ -2128,6 +2304,8 @@ async function saveQueueQuickPatient(e) {
   p.refillPeriod = refillPeriod;
   p.nextRefillDate = nextRefillDate;
   p.generalNote = document.getElementById('qqpGeneralNote').value.trim();
+  const fridgeChk = document.getElementById('qqpIsFridge');
+  if (fridgeChk) p.cardColor = fridgeChk.checked ? '#fff7ed' : '#ffffff';
 
   if (!p.inQueue) {
     p.inQueue = true;
@@ -3286,12 +3464,53 @@ function executeThermalModalPrint() {
 }
 
 
-// ==================== 19. Mobile-Friendly Insurance Company Suggestions ====================
+// ==================== 19. Saudi Insurance Companies + Brand Logos ====================
+const INSURANCE_BRAND_META = [
+  { key: /bupa|بوبا/i, code: 'BUPA', bg: '#0079c8', fg: '#ffffff' },
+  { key: /tawuniya|التعاونية/i, code: 'TAW', bg: '#15803d', fg: '#ffffff' },
+  { key: /medgulf|ميدغلف/i, code: 'MEDG', bg: '#1d4ed8', fg: '#ffffff' },
+  { key: /rajhi|الراجحي/i, code: 'RAJ', bg: '#1e3a8a', fg: '#fde047' },
+  { key: /saico|سايكو|العربية السعودية للتأمين/i, code: 'SAICO', bg: '#16a34a', fg: '#ffffff' },
+  { key: /gig|الخليج للتأمين/i, code: 'GIG', bg: '#312e81', fg: '#fb923c' },
+  { key: /walaa|ولاء/i, code: 'WALAA', bg: '#0284c7', fg: '#ffffff' },
+  { key: /malath|ملاذ/i, code: 'MAL', bg: '#0f766e', fg: '#ffffff' },
+  { key: /etihad|الاتحاد/i, code: 'ETIHAD', bg: '#b45309', fg: '#ffffff' },
+  { key: /wataniya|الوطنية/i, code: 'WAT', bg: '#047857', fg: '#ffffff' },
+  { key: /arabian shield|الدرع/i, code: 'SHLD', bg: '#7c2d12', fg: '#ffffff' },
+  { key: /alinma|الإنماء/i, code: 'INMA', bg: '#4338ca', fg: '#ffffff' },
+  { key: /salama|سلامة/i, code: 'SAL', bg: '#059669', fg: '#ffffff' },
+  { key: /gulf union|اتحاد الخليج/i, code: 'GUA', bg: '#1e40af', fg: '#ffffff' },
+  { key: /acig|أسيج/i, code: 'ACIG', bg: '#9333ea', fg: '#ffffff' },
+  { key: /buruj|بروج/i, code: 'BRJ', bg: '#b91c1c', fg: '#ffffff' },
+  { key: /sagr|الصقر/i, code: 'SAGR', bg: '#0369a1', fg: '#ffffff' },
+  { key: /liva|ليفا/i, code: 'LIVA', bg: '#ea580c', fg: '#ffffff' },
+  { key: /mutakamela|متكاملة/i, code: 'MUT', bg: '#0f172a', fg: '#38bdf8' },
+  { key: /chubb|تشب/i, code: 'CHUBB', bg: '#be185d', fg: '#ffffff' },
+  { key: /uca|المتحدة/i, code: 'UCA', bg: '#1d4ed8', fg: '#ffffff' },
+  { key: /enaya|عناية/i, code: 'ENAYA', bg: '#0d9488', fg: '#ffffff' },
+  { key: /amana|أمانة/i, code: 'AMANA', bg: '#15803d', fg: '#ffffff' },
+  { key: /allianz|أليانز/i, code: 'ALZ', bg: '#003781', fg: '#ffffff' },
+  { key: /alamiya|العالمية/i, code: 'ALM', bg: '#4f46e5', fg: '#ffffff' },
+  { key: /globemed|غلوب/i, code: 'GMED', bg: '#0284c7', fg: '#ffffff' }
+];
+
+function getInsuranceCompanyLogoHtml(companyName, size = 26) {
+  const name = String(companyName || '').trim();
+  if (!name) return '';
+  const hit = INSURANCE_BRAND_META.find(b => b.key.test(name));
+  const code = hit ? hit.code : name.replace(/[^A-Za-z\u0600-\u06FF]/g, '').slice(0, 3).toUpperCase() || 'INS';
+  const bg = hit ? hit.bg : '#0f294a';
+  const fg = hit ? hit.fg : '#ffffff';
+  const fontSize = code.length > 4 ? Math.max(7, Math.floor(size * 0.28)) : Math.max(8, Math.floor(size * 0.34));
+  return `<span class="ins-company-logo-badge" title="${escapeAttr(name)}" style="min-width:${size}px; height:${size}px; padding:0 5px; background:${bg}; color:${fg}; font-size:${fontSize}px;">${escapeHtml(code)}</span>`;
+}
+
 const CHI_INSURANCE_COMPANIES = [
   'Bupa Arabia (بوبا العربية)',
   'Tawuniya (التعاونية)',
   'MedGulf (ميدغلف)',
   'Al Rajhi Takaful (تكافل الراجحي)',
+  'SAICO (سايكو)',
   'GIG (مجموعة الخليج للتأمين)',
   'Walaa (ولاء للتأمين)',
   'Malath (ملاذ للتأمين)',
@@ -3300,13 +3519,18 @@ const CHI_INSURANCE_COMPANIES = [
   'Arabian Shield (الدرع العربي)',
   'Alinma Tokio Marine (الإنماء طوكيو)',
   'Salama (سلامة للتأمين)',
-  'Gulf Union (اتحاد الخليج)',
+  'Gulf Union Al Ahlia (اتحاد الخليج)',
   'ACIG (أسيج للتأمين)',
   'Buruj (بروج للتأمين)',
   'Al-Sagr (الصقر للتأمين)',
   'LIVA (ليفا للتأمين)',
   'Mutakamela (متكاملة)',
   'Chubb Arabia (تشب)',
+  'UCA (المتحدة للتأمين)',
+  'Saudi Enaya (عناية السعودية)',
+  'Amana Cooperative (أمانة للتأمين)',
+  'Allianz Saudi Fransi (أليانز)',
+  'Al-Alamiya (العالمية للتأمين)',
   'GlobeMed (غلوب ميد)'
 ];
 

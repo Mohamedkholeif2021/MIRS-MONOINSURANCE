@@ -188,6 +188,12 @@
             <input type="text" id="searchInput" class="form-input bidi-text" placeholder="Search by ID, Approval #, Policy #, or Patient Name..." data-i18n-placeholder="phSearchMain" oninput="renderPatients()" />
           </div>
           <div class="form-group">
+            <label class="form-label" data-i18n="lblCompany">Insurance Company</label>
+            <select id="filterCompany" class="form-select bidi-text" onchange="renderPatients()">
+              <option value="" data-i18n="lblAllCompanies">All Companies</option>
+            </select>
+          </div>
+          <div class="form-group">
             <label class="form-label" data-i18n="fromDate">Refill From</label>
             <input type="date" id="filterDateFrom" class="form-input" onchange="renderPatients()" />
           </div>
@@ -212,6 +218,9 @@
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center;">
           <button class="btn btn-sm btn-orange" onclick="addDueTodayToQueue()">
             <i class="fa-solid fa-forward"></i> <span data-i18n="btnDueToQueue">Send Due Today to Queue</span>
+          </button>
+          <button class="btn btn-sm btn-primary" onclick="openQuickIaPolicyCheck()">
+            <i class="fa-solid fa-shield-halved"></i> <span data-i18n="btnCheckPolicy">Check Policy</span>
           </button>
           <button class="btn btn-sm btn-outline" onclick="clearFilters()">
             <i class="fa-solid fa-rotate-left"></i> <span data-i18n="btnClearFilters">Reset Filters</span>
@@ -284,6 +293,7 @@
                   <option value="Tawuniya (التعاونية)"></option>
                   <option value="MedGulf (المتوسط والخليج - ميدغلف)"></option>
                   <option value="Al Rajhi Takaful (تكافل الراجحي)"></option>
+                  <option value="SAICO (الشركة العربية السعودية للتأمين التعاوني - سايكو)"></option>
                   <option value="GIG (مجموعة الخليج للتأمين)"></option>
                   <option value="Walaa (ولاء للتأمين)"></option>
                   <option value="Malath (ملاذ للتأمين)"></option>
@@ -299,6 +309,11 @@
                   <option value="LIVA (ليفا للتأمين)"></option>
                   <option value="Mutakamela (متكاملة للتأمين)"></option>
                   <option value="Chubb Arabia (تشب العربية)"></option>
+                  <option value="UCA (المتحدة للتأمين التعاوني)"></option>
+                  <option value="Saudi Enaya (عناية السعودية)"></option>
+                  <option value="Amana Cooperative (أمانة للتأمين التعاوني)"></option>
+                  <option value="Allianz Saudi Fransi (أليانز السعودي الفرنسي)"></option>
+                  <option value="Al-Alamiya (العالمية للتأمين)"></option>
                   <option value="GlobeMed (غلوب ميد)"></option>
                 </datalist>
               </div>
@@ -489,17 +504,19 @@
                 </th>
                 <th>#</th>
                 <th data-i18n="thPatient">Patient &amp; ID</th>
+                <th data-i18n="thPhone">Mobile</th>
                 <th data-i18n="thApproval">Approval #</th>
                 <th data-i18n="thPolicyNum">Policy #</th>
                 <th data-i18n="thCompany">Insurance Co.</th>
-                <th data-i18n="thDrugs">Drugs &amp; QRs</th>
-                <th data-i18n="thColor">Color</th>
+                <th data-i18n="thDrugs">Drugs</th>
+                <th data-i18n="thFridge">Fridge</th>
                 <th data-i18n="thActions">Actions</th>
               </tr>
               <tr class="queue-col-filter-row">
                 <th></th>
                 <th><input type="text" id="qColNum" class="col-filter-inp ltr-code" placeholder="#" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColPatient" class="col-filter-inp bidi-text" placeholder="Name / ID..." data-i18n-placeholder="phColName" oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColPhone" class="col-filter-inp ltr-code" placeholder="Mobile..." data-i18n-placeholder="phColPhone" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColApr" class="col-filter-inp ltr-code" placeholder="Approval..." data-i18n-placeholder="phColApproval" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColPol" class="col-filter-inp ltr-code" placeholder="Policy..." data-i18n-placeholder="phColPolicy" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColComp" class="col-filter-inp bidi-text" placeholder="Company..." data-i18n-placeholder="phColCompany" oninput="renderQueue()" /></th>
@@ -639,7 +656,7 @@
 
   <!-- ==================== MODAL: CHI Policy Compare & Update ==================== -->
   <div id="chiCompareModal" class="mirs-modal-backdrop">
-    <div class="mirs-modal">
+    <div class="mirs-modal wide" style="max-width:780px;">
       <div class="card-header">
         <div class="card-title"><i class="fa-solid fa-scale-balanced" style="color:var(--orange-500);"></i> <span data-i18n="chiModalTitle">CHI Policy Verification &amp; Update</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('chiCompareModal')">✕</button>
@@ -648,24 +665,29 @@
       <div class="form-grid" style="margin-bottom:14px;">
         <div class="form-group">
           <label class="form-label" data-i18n="chiPolicyLbl">CHI Policy #</label>
-          <input type="text" id="chiNewPolicy" class="form-input ltr-code" />
+          <input type="text" id="chiNewPolicy" class="form-input ltr-code" oninput="refreshIaCardPreview()" />
         </div>
         <div class="form-group">
           <label class="form-label" data-i18n="chiCompLbl">CHI Insurance Company</label>
-          <input type="text" id="chiNewCompany" class="form-input bidi-text" list="insuranceCompaniesList" />
+          <input type="text" id="chiNewCompany" class="form-input bidi-text" list="insuranceCompaniesList" oninput="refreshIaCardPreview()" />
         </div>
         <div class="form-group">
           <label class="form-label" data-i18n="chiStartLbl">CHI Start Date</label>
-          <input type="date" id="chiNewStart" class="form-input" />
+          <input type="date" id="chiNewStart" class="form-input" onchange="refreshIaCardPreview()" />
         </div>
         <div class="form-group">
           <label class="form-label" data-i18n="chiEndLbl">CHI End Date</label>
-          <input type="date" id="chiNewEnd" class="form-input" />
+          <input type="date" id="chiNewEnd" class="form-input" onchange="refreshIaCardPreview()" />
         </div>
       </div>
-      <div style="display:flex; justify-content:flex-end; gap:8px;">
-        <button class="btn btn-outline" onclick="closeModal('chiCompareModal')" data-i18n="chiKeepBtn">Keep Current</button>
-        <button class="btn btn-orange" onclick="applyChiPolicyUpdate()" data-i18n="chiUpdateBtn">Update Policy Data</button>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-emerald" onclick="openIaPortalWithId()">
+          <i class="fa-solid fa-arrow-up-right-from-square"></i> <span data-i18n="btnOpenIaPortal">فتح بوابة هيئة التأمين (نسخ الهوية)</span>
+        </button>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-outline" onclick="closeModal('chiCompareModal')" data-i18n="chiKeepBtn">Keep Current</button>
+          <button class="btn btn-orange" onclick="applyChiPolicyUpdate()" data-i18n="chiUpdateBtn">Update Policy Data</button>
+        </div>
       </div>
     </div>
   </div>
@@ -1204,6 +1226,12 @@
           <div class="form-group">
             <label class="form-label" data-i18n="lblNotes">General Notes</label>
             <input type="text" id="qqpGeneralNote" class="form-input bidi-text" placeholder="Pharmacist notes..." data-i18n-placeholder="phNotes" />
+          </div>
+          <div class="form-group" style="grid-column: 1 / -1;">
+            <label style="display:flex; align-items:center; gap:10px; padding:10px 12px; border:1.5px solid #fed7aa; background:#fff7ed; border-radius:10px; cursor:pointer; font-weight:800; color:var(--navy-900);">
+              <input type="checkbox" id="qqpIsFridge" style="width:18px; height:18px; accent-color:var(--orange-500); cursor:pointer;" />
+              <span>❄️ <span data-i18n="qqpFridgeLabel">Fridge / Insulin Item (Light Orange Highlight)</span></span>
+            </label>
           </div>
         </div>
         <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
