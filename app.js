@@ -292,7 +292,8 @@ const I18N = {
     lblNormal: '⚪ Normal',
     qqpFridgeLabel: 'Fridge / Insulin Item (Light Orange Highlight)',
     lblAllCompanies: 'All Companies',
-    btnOpenIaPortal: 'Open IA Portal (Auto-Copy ID)'
+    btnOpenIaPortal: 'Open IA Portal (Auto-Copy ID)',
+    btnSmartPasteIa: 'Smart Paste Result'
   },
   ar: {
     authLoginTab: 'تسجيل الدخول',
@@ -560,7 +561,8 @@ const I18N = {
     lblNormal: '⚪ عادي',
     qqpFridgeLabel: 'صنف ثلاجة / أنسولين (تمييز برتقالي فاتح)',
     lblAllCompanies: 'جميع الشركات',
-    btnOpenIaPortal: 'فتح بوابة هيئة التأمين (نسخ الهوية)'
+    btnOpenIaPortal: 'فتح بوابة هيئة التأمين (نسخ الهوية)',
+    btnSmartPasteIa: 'لصق ذكي من النتيجة'
   }
 };
 
@@ -1241,6 +1243,125 @@ function refreshIaCardPreview() {
     endDate: document.getElementById('chiNewEnd')?.value || '',
     ...chiActiveExtraMeta
   });
+}
+
+function parseIaDateToIso(str) {
+  if (!str) return '';
+  const norm = String(str)
+    .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, ch => String(ch.charCodeAt(0) - 0x06F0))
+    .trim();
+
+  const isoMatch = norm.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+
+  const dmyMatch = norm.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
+  if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2].padStart(2, '0')}-${dmyMatch[1].padStart(2, '0')}`;
+
+  const arMonths = {
+    'يناير': '01', 'فبراير': '02', 'مارس': '03', 'أبريل': '04', 'ابريل': '04',
+    'مايو': '05', 'يونيو': '06', 'يونية': '06', 'يوليو': '07', 'يولية': '07',
+    'أغسطس': '08', 'اغسطس': '08', 'سبتمبر': '09', 'أكتوبر': '10', 'اكتوبر': '10',
+    'نوفمبر': '11', 'ديسمبر': '12',
+    'jan': '01', 'january': '01', 'feb': '02', 'february': '02', 'mar': '03', 'march': '03',
+    'apr': '04', 'april': '04', 'may': '05', 'jun': '06', 'june': '06',
+    'jul': '07', 'july': '07', 'aug': '08', 'august': '08', 'sep': '09', 'september': '09',
+    'oct': '10', 'october': '10', 'nov': '11', 'november': '11', 'dec': '12', 'december': '12'
+  };
+
+  const wordMatch = norm.match(/(\d{1,2})\s+([\u0600-\u06FFA-Za-z]+)\s+(\d{4})/);
+  if (wordMatch) {
+    const mon = arMonths[wordMatch[2].toLowerCase()];
+    if (mon) return `${wordMatch[3]}-${mon}-${wordMatch[1].padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function parseIaPortalText(rawText) {
+  const lines = String(rawText || '')
+    .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(Boolean);
+
+  const pickAfter = (labels) => {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      for (const lbl of labels) {
+        if (line === lbl || line.startsWith(lbl + ':') || line.startsWith(lbl + ' :')) {
+          const inlineVal = line.slice(lbl.length).replace(/^[\s:]+/, '').trim();
+          if (inlineVal) return inlineVal;
+          if (i + 1 < lines.length) return lines[i + 1];
+        }
+      }
+    }
+    return '';
+  };
+
+  const company = pickAfter(['شركة التأمين', 'Insurance Company']);
+  const policyNumber = pickAfter(['رقم الوثيقة', 'Policy Number', 'Policy #']);
+  const beneficiaryType = pickAfter(['نوع المستفيد', 'Beneficiary Type']);
+  const nationalId = pickAfter(['رقم المستفيد', 'Identity Number', 'National ID']);
+  const className = pickAfter(['اسم الفئة', 'Class Name', 'Class']);
+  const networkNum = pickAfter(['رقم الشبكة', 'Network Number', 'Network']);
+  const deductible = pickAfter(['نسبة التحمل', 'Deductible']);
+  const maxLimit = pickAfter(['الحد الأقصى', 'Max Limit', 'Maximum Limit']);
+  const uploadRaw = pickAfter(['تاريخ الرفع', 'Upload Date']);
+  const startRaw = pickAfter(['تاريخ الإصدار', 'Issue Date', 'Start Date']);
+  const endRaw = pickAfter(['تاريخ الانتهاء', 'Expiry Date', 'End Date']);
+
+  return {
+    company,
+    policyNumber,
+    beneficiaryType,
+    nationalId,
+    className,
+    networkNum,
+    deductible,
+    maxLimit,
+    uploadDate: parseIaDateToIso(uploadRaw) || uploadRaw,
+    startDate: parseIaDateToIso(startRaw),
+    endDate: parseIaDateToIso(endRaw)
+  };
+}
+
+async function smartPasteIaResult() {
+  let clip = '';
+  try {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      clip = await navigator.clipboard.readText();
+    }
+  } catch {}
+
+  if (!clip || (!clip.includes('رقم الوثيقة') && !clip.includes('شركة التأمين') && !clip.includes('Policy'))) {
+    clip = window.prompt(currentLang === 'ar'
+      ? 'انسخ الصفحة من بوابة هيئة التأمين (Ctrl+A ثم Ctrl+C) والصقها هنا:'
+      : 'Copy the IA Portal result page (Ctrl+A then Ctrl+C) and paste here:', clip || '') || '';
+  }
+  if (!clip.trim()) return;
+
+  const parsed = parseIaPortalText(clip);
+  if (!parsed.company && !parsed.policyNumber && !parsed.endDate) {
+    return showToast(currentLang === 'ar' ? '⚠️ لم يتم التعرف على بيانات وثيقة في النص المنسوخ' : '⚠️ Could not detect policy fields in pasted text');
+  }
+
+  if (parsed.policyNumber) document.getElementById('chiNewPolicy').value = parsed.policyNumber;
+  if (parsed.company) document.getElementById('chiNewCompany').value = parsed.company;
+  if (parsed.startDate) document.getElementById('chiNewStart').value = parsed.startDate;
+  if (parsed.endDate) document.getElementById('chiNewEnd').value = parsed.endDate;
+  if (parsed.nationalId) chiActiveNationalId = parsed.nationalId;
+
+  chiActiveExtraMeta = {
+    beneficiaryType: parsed.beneficiaryType || chiActiveExtraMeta.beneficiaryType || 'Primary',
+    className: parsed.className || chiActiveExtraMeta.className || '—',
+    networkNum: parsed.networkNum || chiActiveExtraMeta.networkNum || '—',
+    deductible: parsed.deductible || chiActiveExtraMeta.deductible || '—',
+    maxLimit: parsed.maxLimit || chiActiveExtraMeta.maxLimit || '—',
+    uploadDate: parsed.uploadDate || chiActiveExtraMeta.uploadDate || ''
+  };
+
+  refreshIaCardPreview();
+  showToast(currentLang === 'ar' ? '✅ تم استخراج بيانات الوثيقة وتعبئة الحقول بنجاح!' : '✅ Policy details extracted & filled!');
 }
 
 async function checkPatientPolicyFromCard(patientId) {

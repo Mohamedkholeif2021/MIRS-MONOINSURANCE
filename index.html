@@ -681,9 +681,14 @@
         </div>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <button type="button" class="btn btn-emerald" onclick="openIaPortalWithId()">
-          <i class="fa-solid fa-arrow-up-right-from-square"></i> <span data-i18n="btnOpenIaPortal">فتح بوابة هيئة التأمين (نسخ الهوية)</span>
-        </button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-emerald" onclick="openIaPortalWithId()">
+            <i class="fa-solid fa-arrow-up-right-from-square"></i> <span data-i18n="btnOpenIaPortal">فتح بوابة هيئة التأمين (نسخ الهوية)</span>
+          </button>
+          <button type="button" class="btn btn-primary" onclick="smartPasteIaResult()">
+            <i class="fa-solid fa-paste"></i> <span data-i18n="btnSmartPasteIa">لصق ذكي من النتيجة</span>
+          </button>
+        </div>
         <div style="display:flex; gap:8px;">
           <button class="btn btn-outline" onclick="closeModal('chiCompareModal')" data-i18n="chiKeepBtn">Keep Current</button>
           <button class="btn btn-orange" onclick="applyChiPolicyUpdate()" data-i18n="chiUpdateBtn">Update Policy Data</button>
