@@ -398,7 +398,7 @@
               </strong>
               <div style="display:flex; gap:8px;">
                 <button type="button" class="btn btn-sm btn-primary" onclick="openDrugsManager('form')">
-                  <i class="fa-solid fa-pills"></i> <span>Manage Drugs</span>
+                  <i class="fa-solid fa-pills"></i> <span data-i18n="dmTitle">Manage Drugs</span>
                 </button>
                 <button type="button" class="btn btn-sm btn-orange" onclick="openScannerForTarget('form')">
                   <i class="fa-solid fa-qrcode"></i> <span data-i18n="btnScanDrugs">Scan QR</span>
@@ -410,9 +410,24 @@
             </div>
           </div>
 
+          <!-- Attachments (Images & PDFs — Kept 1 Year) -->
+          <div style="background: #f0f9ff; border: 1.5px solid #bae6fd; border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <strong style="color: var(--navy-900);">
+                  📎 <span data-i18n="attListLbl">Attachments (Images &amp; PDFs — Kept 1 Year)</span>
+                </strong>
+                <div id="formAttachCount" style="font-size:0.8rem; color:var(--text-muted); margin-top:3px;">0 file(s) attached</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" onclick="openAttachmentsForForm()">
+                <i class="fa-solid fa-folder-open"></i> <span data-i18n="attHeader">Open Attachments Manager</span>
+              </button>
+            </div>
+          </div>
+
           <div class="form-group" style="margin-bottom: 16px;">
             <label class="form-label" data-i18n="lblNotes">General Notes</label>
-            <textarea id="generalNote" class="form-textarea bidi-text" rows="2" placeholder="Pharmacist notes..."></textarea>
+            <textarea id="generalNote" class="form-textarea bidi-text" rows="2" placeholder="Pharmacist notes..." data-i18n-placeholder="phNotes"></textarea>
           </div>
 
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
@@ -435,15 +450,12 @@
             <i class="fa-solid fa-people-line" style="color: var(--orange-500);"></i>
             <span data-i18n="queueTitle">Insurance Dispensing Queue</span>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <button class="btn btn-sm btn-outline" onclick="openQueueHistoryModal()">
               <i class="fa-solid fa-clock-rotate-left"></i> <span data-i18n="btnQueueHistory">Queue History</span>
             </button>
-            <button class="btn btn-sm btn-primary" onclick="printQueueThermal('label')">
-              <i class="fa-solid fa-print"></i> <span data-i18n="btnPrintLabels">Print Labels</span>
-            </button>
-            <button class="btn btn-sm btn-orange" onclick="printQueueThermal('epson')">
-              <i class="fa-solid fa-receipt"></i> <span data-i18n="btnPrint80mm">80mm Roll</span>
+            <button class="btn btn-sm btn-primary" id="queuePrintSelectedBtn" onclick="openSelectedQueuePrintModal()" disabled style="opacity:0.55;">
+              <i class="fa-solid fa-print"></i> <span data-i18n="btnPrintSelected">Print Selected</span> (<span id="queueSelectedCount">0</span>)
             </button>
           </div>
         </div>
@@ -472,6 +484,9 @@
           <table class="mirs-table">
             <thead>
               <tr>
+                <th style="width:36px; text-align:center;">
+                  <input type="checkbox" id="queueSelectAllChk" onchange="toggleSelectAllQueue(this.checked)" style="width:16px; height:16px; cursor:pointer;" />
+                </th>
                 <th>#</th>
                 <th data-i18n="thPatient">Patient &amp; ID</th>
                 <th data-i18n="thApproval">Approval #</th>
@@ -482,6 +497,7 @@
                 <th data-i18n="thActions">Actions</th>
               </tr>
               <tr class="queue-col-filter-row">
+                <th></th>
                 <th><input type="text" id="qColNum" class="col-filter-inp ltr-code" placeholder="#" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColPatient" class="col-filter-inp bidi-text" placeholder="Name / ID..." data-i18n-placeholder="phColName" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColApr" class="col-filter-inp ltr-code" placeholder="Approval..." data-i18n-placeholder="phColApproval" oninput="renderQueue()" /></th>
@@ -851,11 +867,12 @@
         </div>
         <div class="form-group">
           <label class="form-label" data-i18n="rcDuration">Refill Duration (Max 3 Months)</label>
-          <select id="completeRefillDays" class="form-select" onchange="recalcCompleteNextRefill()">
-            <option value="28" data-i18n="month1">1 Month (28 Days)</option>
-            <option value="56" data-i18n="month2">2 Months (56 Days)</option>
-            <option value="84" data-i18n="month3">3 Months Max (84 Days)</option>
-          </select>
+          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;" id="completeRefillPills">
+            <button type="button" class="btn btn-sm btn-outline" data-days="28" onclick="setCompleteRefillDays(28)" data-i18n="lblMonthsShort1">1M</button>
+            <button type="button" class="btn btn-sm btn-outline" data-days="56" onclick="setCompleteRefillDays(56)" data-i18n="lblMonthsShort2">2M</button>
+            <button type="button" class="btn btn-sm btn-outline" data-days="84" onclick="setCompleteRefillDays(84)" data-i18n="lblMonthsShort3">3M</button>
+          </div>
+          <input type="hidden" id="completeRefillDays" value="28" />
         </div>
         <div class="form-group" style="grid-column: span 2;">
           <label class="form-label" data-i18n="rcNextDate">Next Refill Date (Auto)</label>
@@ -961,6 +978,9 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <strong id="attachPreviewTitle" style="color:var(--navy-900); font-size:0.95rem;" data-i18n="attSelectPreview">Select a file to preview</strong>
             <div style="display:flex; gap:6px; align-items:center;" id="attachPreviewControls">
+              <button type="button" class="btn btn-sm btn-outline" id="attachPrevBtn" onclick="navigateAttachment(-1)" title="Previous">◀</button>
+              <span id="attachNavCounter" style="font-size:0.78rem; font-weight:800; color:var(--navy-900); min-width:38px; text-align:center;">0 / 0</span>
+              <button type="button" class="btn btn-sm btn-outline" id="attachNextBtn" onclick="navigateAttachment(1)" title="Next">▶</button>
               <button type="button" class="btn btn-sm btn-outline" onclick="zoomAttachPreview(-0.3)">➖</button>
               <button type="button" class="btn btn-sm btn-primary" onclick="resetAttachPreviewZoom()">100%</button>
               <button type="button" class="btn btn-sm btn-orange" onclick="zoomAttachPreview(0.3)">➕</button>
@@ -1050,7 +1070,7 @@
         </button>
       </div>
 
-      <div id="tpPreviewStage" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px;"></div>
+      <div id="tpPreviewStage" style="background:#f8fafc; border:1.5px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px; max-height:55vh; overflow-y:auto; display:flex; flex-direction:column; gap:10px;"></div>
 
       <div style="display:flex; gap:8px;">
         <button type="button" class="btn btn-outline" style="flex:1;" onclick="closeModal('thermalPrintModal')" data-i18n="btnCancel">Cancel</button>
@@ -1119,6 +1139,78 @@
         <button type="button" class="btn btn-outline" id="cssArtCancelBtn" style="min-width:110px;" data-i18n="btnCancel">Cancel</button>
         <button type="button" class="btn btn-danger" id="cssArtOkBtn" style="min-width:110px; background:var(--red-600); color:#fff;" data-i18n="confirmBtn">Confirm</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Queue Quick Add / Edit & Print Label ==================== -->
+  <div id="queueQuickPatientModal" class="mirs-modal-backdrop" style="z-index: 200040;">
+    <div class="mirs-modal wide" style="max-width:680px;">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-user-plus" style="color:var(--orange-500);"></i> <span id="qqpModalTitle" data-i18n="qqpTitleNew">Quick Add / Edit &amp; Queue</span></div>
+        <button class="btn btn-sm btn-outline" onclick="closeModal('queueQuickPatientModal')">✕</button>
+      </div>
+      <form id="queueQuickPatientForm" onsubmit="saveQueueQuickPatient(event)">
+        <input type="hidden" id="qqpPatientId" />
+        <div class="form-grid" style="margin-bottom:12px;">
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblNationalId">National / Iqama ID *</label>
+            <input type="text" id="qqpNationalId" class="form-input ltr-code" required maxlength="15" placeholder="10xxxxxxxx" data-i18n-placeholder="phNationalId" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblPatientName">Patient Name</label>
+            <input type="text" id="qqpPatientName" class="form-input bidi-text" placeholder="Full Name..." data-i18n-placeholder="phPatientName" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblPhone">Mobile Number</label>
+            <input type="tel" id="qqpPhoneNumber" class="form-input ltr-code" maxlength="15" placeholder="05xxxxxxxx" data-i18n-placeholder="phPhone" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblApproval">Main Approval #</label>
+            <input type="text" id="qqpApprovalNumber" class="form-input ltr-code" placeholder="APR-..." data-i18n-placeholder="phApproval" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblPolicyNumber">Policy Number</label>
+            <input type="text" id="qqpPolicyNumber" class="form-input ltr-code" placeholder="POL-..." data-i18n-placeholder="phPolicyNum" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblCompany">Insurance Company</label>
+            <input type="text" id="qqpInsuranceCompany" class="form-input bidi-text" list="insuranceCompaniesList" placeholder="Bupa / Tawuniya..." data-i18n-placeholder="phCompany" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblPolicyStart">Policy Start Date</label>
+            <input type="date" id="qqpPolicyStart" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblPolicyEnd">Policy End Date</label>
+            <input type="date" id="qqpPolicyEnd" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblDispensingDate">Dispensing Date</label>
+            <input type="date" id="qqpDispensingDate" class="form-input" onchange="recalcQuickNextRefill()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="rcDuration">Refill Duration</label>
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;" id="qqpRefillPills">
+              <button type="button" class="btn btn-sm btn-outline" data-days="28" onclick="setQuickRefillDays(28)" data-i18n="lblMonthsShort1">1M</button>
+              <button type="button" class="btn btn-sm btn-outline" data-days="56" onclick="setQuickRefillDays(56)" data-i18n="lblMonthsShort2">2M</button>
+              <button type="button" class="btn btn-sm btn-outline" data-days="84" onclick="setQuickRefillDays(84)" data-i18n="lblMonthsShort3">3M</button>
+            </div>
+            <input type="hidden" id="qqpRefillDays" value="28" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblNextRefill">Next Refill Date</label>
+            <input type="date" id="qqpNextRefillDate" class="form-input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="lblNotes">General Notes</label>
+            <input type="text" id="qqpGeneralNote" class="form-input bidi-text" placeholder="Pharmacist notes..." data-i18n-placeholder="phNotes" />
+          </div>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline" onclick="closeModal('queueQuickPatientModal')" data-i18n="btnCancel">Cancel</button>
+          <button type="submit" class="btn btn-orange" data-i18n="qqpSaveAndPrint">✅ Save, Add to Queue &amp; Print Label</button>
+        </div>
+      </form>
     </div>
   </div>
 

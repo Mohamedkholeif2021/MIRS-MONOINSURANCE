@@ -278,7 +278,13 @@ const I18N = {
     scannerManualAddBtn: 'Add',
     lblActiveIngredientUnk: 'Unknown Ingredient',
     lblCodeShort: 'Code:',
-    lblClickToZoom: 'Click to zoom'
+    lblClickToZoom: 'Click to zoom',
+    btnAddNewAndQueue: '➕ Add New Patient & Add to Queue',
+    btnEditAndQueue: '✏️ Edit & Queue',
+    qqpTitleNew: 'New Patient — Add to Queue & Print',
+    qqpTitleEdit: 'Edit Patient — Add to Queue & Print',
+    qqpSaveAndPrint: '✅ Save, Add to Queue & Print Label',
+    btnPrintSelected: 'Print Selected'
   },
   ar: {
     authLoginTab: 'تسجيل الدخول',
@@ -532,7 +538,13 @@ const I18N = {
     scannerManualAddBtn: 'إضافة',
     lblActiveIngredientUnk: 'مادة فعالة غير محددة',
     lblCodeShort: 'كود:',
-    lblClickToZoom: 'اضغط للتكبير'
+    lblClickToZoom: 'اضغط للتكبير',
+    btnAddNewAndQueue: '➕ إضافة مريض جديد وإضافته للطابور',
+    btnEditAndQueue: '✏️ تعديل وإضافة للطابور',
+    qqpTitleNew: 'مريض جديد — إضافة للطابور وطباعة ملصق',
+    qqpTitleEdit: 'تعديل بيانات المريض — إضافة للطابور وطباعة',
+    qqpSaveAndPrint: '✅ حفظ وإضافة للطابور وطباعة الملصق',
+    btnPrintSelected: 'طباعة المحدد'
   }
 };
 
@@ -1829,15 +1841,20 @@ function getNextUniqueQueueNumber() {
   return Math.max(...activeNums) + 1;
 }
 
-async function addToQueue(id) {
+async function addToQueue(id, autoOpenPrint = false) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
-  if (p.inQueue) return showToast(`Already in queue (#${p.queueNumber})`);
+  if (p.inQueue) {
+    showToast(`${currentLang === 'ar' ? 'موجود بالفعل في الطابور' : 'Already in queue'} (#${p.queueNumber})`);
+    if (autoOpenPrint) openQueuePrintModal(p.id);
+    return;
+  }
   p.inQueue = true;
   p.queueNumber = getNextUniqueQueueNumber();
   await persistPatient(p);
   refreshAllViews();
   showToast(p.isBlocked ? `⚠️ Added Blocked Patient to Queue #${p.queueNumber}` : `✅ Added to Queue #${p.queueNumber}`);
+  if (autoOpenPrint) openQueuePrintModal(p.id);
 }
 
 async function addDueTodayToQueue() {
@@ -1854,6 +1871,51 @@ async function addDueTodayToQueue() {
 }
 
 let lastAddedQueueNumber = null;
+let selectedQueueIds = new Set();
+let lastRenderedQueueIds = [];
+
+function toggleQueueRowSelect(id, checked) {
+  if (checked) selectedQueueIds.add(id);
+  else selectedQueueIds.delete(id);
+  updateQueueSelectionUI();
+}
+
+function toggleSelectAllQueue(checked) {
+  if (checked) {
+    lastRenderedQueueIds.forEach(id => selectedQueueIds.add(id));
+  } else {
+    lastRenderedQueueIds.forEach(id => selectedQueueIds.delete(id));
+  }
+  document.querySelectorAll('.queue-row-chk').forEach(chk => { chk.checked = checked; });
+  updateQueueSelectionUI();
+}
+
+function updateQueueSelectionUI() {
+  const validIds = new Set(patients.filter(p => p.inQueue).map(p => p.id));
+  for (const id of Array.from(selectedQueueIds)) {
+    if (!validIds.has(id)) selectedQueueIds.delete(id);
+  }
+  const count = selectedQueueIds.size;
+  const cntEl = document.getElementById('queueSelectedCount');
+  const btn = document.getElementById('queuePrintSelectedBtn');
+  if (cntEl) cntEl.textContent = count;
+  if (btn) {
+    btn.disabled = count === 0;
+    btn.style.opacity = count === 0 ? '0.55' : '1';
+  }
+  const allChk = document.getElementById('queueSelectAllChk');
+  if (allChk) {
+    allChk.checked = lastRenderedQueueIds.length > 0 && lastRenderedQueueIds.every(id => selectedQueueIds.has(id));
+  }
+}
+
+function openSelectedQueuePrintModal() {
+  const ids = lastRenderedQueueIds.filter(id => selectedQueueIds.has(id));
+  if (ids.length === 0) return;
+  tpState.patientIds = ids;
+  renderThermalPreview();
+  document.getElementById('thermalPrintModal').classList.add('open');
+}
 
 function renderQueue() {
   const allQueued = patients.filter(p => p.inQueue).sort((a, b) => (a.queueNumber || 0) - (b.queueNumber || 0));
@@ -1888,17 +1950,23 @@ function renderQueue() {
     return true;
   });
 
+  lastRenderedQueueIds = queued.map(p => p.id);
   const tbody = document.getElementById('dispensingQueueBody');
   if (!tbody) return;
   if (queued.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:30px; color:var(--text-muted);">${t('queueEmpty')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:30px; color:var(--text-muted);">${t('queueEmpty')}</td></tr>`;
+    updateQueueSelectionUI();
     return;
   }
 
   tbody.innerHTML = queued.map(p => {
     const totalQrs = (p.drugsList || []).reduce((s, d) => s + (d.qrs?.length || 0), 0);
+    const isChecked = selectedQueueIds.has(p.id);
     return `
       <tr id="queue-row-${p.queueNumber}" style="background:${p.isBlocked ? '#fef2f2' : (p.cardColor || '#fff')};">
+        <td style="text-align:center;">
+          <input type="checkbox" class="queue-row-chk" ${isChecked ? 'checked' : ''} onchange="toggleQueueRowSelect('${p.id}', this.checked)" style="width:16px; height:16px; cursor:pointer;" />
+        </td>
         <td><span class="queue-num-pill" style="${p.isBlocked ? 'background:var(--red-600);' : ''}">${p.queueNumber}</span></td>
         <td>
           <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">
@@ -1906,24 +1974,25 @@ function renderQueue() {
             ${p.isBlocked ? `<span class="badge badge-red">⛔ ${t('lblBlocked')}</span>` : ''}
           </div>
           <div class="ltr-code" style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.nationalId)}</div>
+          ${p.phoneNumber ? `<div class="ltr-code" style="font-size:0.75rem; color:var(--navy-700);">📱 ${escapeHtml(p.phoneNumber)}</div>` : ''}
           ${p.isBlocked && p.generalNote ? `<div style="font-size:0.72rem; color:var(--red-600); font-weight:700;">📝 ${escapeHtml(p.generalNote)}</div>` : ''}
         </td>
         <td><strong class="ltr-code">${escapeHtml(p.approvalNumber || '—')}</strong></td>
         <td><span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></td>
         <td class="bidi-text">${escapeHtml(p.insuranceCompany || '—')}</td>
         <td>
-          <div style="display:flex; gap:5px; align-items:center; flex-wrap:wrap;">
+          <div style="display:flex; gap:5px; align-items:center; flex-wrap:nowrap; white-space:nowrap;">
             <span class="badge badge-navy">${p.drugsList?.length || 0} ${t('btnDrugs')}</span>
             <span class="badge badge-orange">${totalQrs} QR</span>
             <button class="btn btn-sm btn-outline" onclick="openDrugsManager('patient', '${p.id}')">${t('btnAddDrugs')}</button>
             <button class="btn btn-sm btn-orange" onclick="openScannerForTarget('patient', '${p.id}')">📷 ${t('btnQR')}</button>
           </div>
         </td>
-        <td>
-          <input type="color" value="${p.cardColor || '#ffffff'}" onchange="changeQueueColor('${p.id}', this.value)" style="width:32px; height:28px; border:none; cursor:pointer;" />
+        <td style="text-align:center;">
+          <input type="color" value="${p.cardColor || '#ffffff'}" onchange="changeQueueColor('${p.id}', this.value)" style="width:30px; height:28px; border:none; cursor:pointer;" />
         </td>
         <td>
-          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+          <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
             <button class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')" title="${t('btnShow')}">👁️ ${t('btnShow')}</button>
             <button class="btn btn-sm btn-primary" onclick="openQueuePrintModal('${p.id}')" title="${t('tpTitle')}">🖨️</button>
             <button class="btn btn-sm btn-emerald" onclick="openRefillCompleteModal('${p.id}')">✓ ${t('btnDispense')}</button>
@@ -1932,32 +2001,150 @@ function renderQueue() {
         </td>
       </tr>`;
   }).join('');
+  updateQueueSelectionUI();
 }
 
 function renderQueueSearchSuggestions() {
-  const q = (document.getElementById('dispenseSearchInput').value || '').trim().toLowerCase();
+  const rawQ = (document.getElementById('dispenseSearchInput').value || '').trim();
+  const q = rawQ.toLowerCase();
   const box = document.getElementById('queueSearchSuggestions');
   if (q.length < 2) { box.innerHTML = ''; return; }
   // Search ALL registered patients
   const matches = patients.filter(p => `${p.nationalId} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany} ${p.patientName} ${p.phoneNumber}`.toLowerCase().includes(q)).slice(0, 10);
   if (matches.length === 0) {
-    box.innerHTML = `<div style="padding:8px; font-size:0.8rem; color:var(--text-muted);">${t('lblNoPatients')}</div>`;
+    box.innerHTML = `
+      <div style="padding:12px; border:1.5px dashed var(--orange-500); border-radius:10px; background:#fff7ed; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span style="font-size:0.84rem; color:var(--navy-900); font-weight:700;">${t('lblNoPatients')}</span>
+        <button type="button" class="btn btn-sm btn-orange" onclick="openQueueQuickPatientModal(null, '${escapeAttr(rawQ)}')">
+          ${t('btnAddNewAndQueue')}
+        </button>
+      </div>`;
     return;
   }
   box.innerHTML = matches.map(p => `
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; border:1px solid ${p.isBlocked ? '#fca5a5' : 'var(--border)'}; border-radius:8px; margin-bottom:4px; background:${p.isBlocked ? '#fef2f2' : '#fff'}; flex-wrap:wrap;">
-      <div>
-        <strong>${escapeHtml(p.patientName || p.nationalId)}</strong>
-        <span class="ltr-code" style="font-size:0.78rem;">(${escapeHtml(p.nationalId)})</span>
-        ${p.approvalNumber ? ` — ${t('lblAprShort')} <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span>` : ''}
-        ${p.isBlocked ? `<span class="badge badge-red">⛔ ${t('lblBlocked')}: ${escapeHtml(p.generalNote || '')}</span>` : ''}
-        ${p.inQueue ? `<span class="badge badge-orange">${t('btnInQueue')} #${p.queueNumber}</span>` : ''}
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px 12px; border:1.5px solid ${p.isBlocked ? '#fca5a5' : 'var(--border)'}; border-radius:10px; margin-bottom:6px; background:${p.isBlocked ? '#fef2f2' : '#fff'}; flex-wrap:wrap;">
+      <div style="display:flex; flex-direction:column; gap:4px; flex:1; min-width:220px;">
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <strong class="bidi-text" style="color:var(--navy-900);">${escapeHtml(p.patientName || p.nationalId)}</strong>
+          <span class="badge badge-navy ltr-code">🪪 ${escapeHtml(p.nationalId || '—')}</span>
+          ${p.phoneNumber ? `<span class="badge badge-outline ltr-code" style="border:1px solid var(--border);">📱 ${escapeHtml(p.phoneNumber)}</span>` : ''}
+          ${p.isBlocked ? `<span class="badge badge-red">⛔ ${t('lblBlocked')}${p.generalNote ? ': ' + escapeHtml(p.generalNote) : ''}</span>` : ''}
+          ${p.inQueue ? `<span class="badge badge-orange">${t('btnInQueue')} #${p.queueNumber}</span>` : ''}
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; font-size:0.78rem;">
+          ${p.approvalNumber ? `<span class="badge badge-emerald">📋 ${t('lblAprShort')} <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span></span>` : ''}
+          ${p.policyNumber ? `<span class="badge badge-navy">🛡️ ${t('lblPolShort')} <span class="ltr-code">${escapeHtml(p.policyNumber)}</span></span>` : ''}
+          ${p.insuranceCompany ? `<span class="badge" style="background:var(--bg-page); color:var(--navy-900); border:1px solid var(--border);">🏥 ${escapeHtml(p.insuranceCompany)}</span>` : ''}
+        </div>
       </div>
-      <div style="display:flex; gap:5px;">
-        <button class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')">👁️ ${t('btnShow')}</button>
-        ${!p.inQueue ? `<button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}'); document.getElementById('queueSearchSuggestions').innerHTML='';">${t('btnAddPlus')}</button>` : ''}
+      <div style="display:flex; gap:5px; flex-wrap:wrap;">
+        <button type="button" class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')">👁️ ${t('btnShow')}</button>
+        <button type="button" class="btn btn-sm btn-primary" onclick="openQueueQuickPatientModal('${p.id}')">${t('btnEditAndQueue')}</button>
+        ${!p.inQueue ? `<button type="button" class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}', true); document.getElementById('queueSearchSuggestions').innerHTML=''; document.getElementById('dispenseSearchInput').value='';">${t('btnAddPlus')}</button>` : ''}
       </div>
     </div>`).join('');
+}
+
+function openQueueQuickPatientModal(patientId = null, prefillQuery = '') {
+  const p = patientId ? patients.find(x => x.id === patientId) : null;
+  document.getElementById('qqpPatientId').value = p ? p.id : '';
+  document.getElementById('qqpModalTitle').textContent = p ? t('qqpTitleEdit') : t('qqpTitleNew');
+
+  const today = new Date().toISOString().split('T')[0];
+  const looksLikeId = /^\d{6,15}$/.test(prefillQuery);
+  const looksLikePhone = /^05\d{6,8}$/.test(prefillQuery);
+
+  document.getElementById('qqpNationalId').value = p ? (p.nationalId || '') : (looksLikeId ? prefillQuery : '');
+  document.getElementById('qqpPatientName').value = p ? (p.patientName || '') : (!looksLikeId && !looksLikePhone ? prefillQuery : '');
+  document.getElementById('qqpPhoneNumber').value = p ? (p.phoneNumber || '') : (looksLikePhone ? prefillQuery : '');
+  document.getElementById('qqpApprovalNumber').value = p ? (p.approvalNumber || '') : '';
+  document.getElementById('qqpPolicyNumber').value = p ? (p.policyNumber || '') : '';
+  document.getElementById('qqpInsuranceCompany').value = p ? (p.insuranceCompany || '') : '';
+  document.getElementById('qqpPolicyStart').value = p ? (p.policyStartDate || '') : '';
+  document.getElementById('qqpPolicyEnd').value = p ? (p.policyEndDate || '') : '';
+  document.getElementById('qqpDispensingDate').value = p ? (p.dispensingDate || today) : today;
+  document.getElementById('qqpGeneralNote').value = p ? (p.generalNote || '') : '';
+
+  const days = p && [28, 56, 84].includes(Number(p.refillPeriod)) ? Number(p.refillPeriod) : 28;
+  setQuickRefillDays(days, p ? (p.nextRefillDate || '') : '');
+
+  document.getElementById('queueQuickPatientModal').classList.add('open');
+}
+
+function setQuickRefillDays(days, overrideNextDate = '') {
+  const valid = [28, 56, 84].includes(Number(days)) ? Number(days) : 28;
+  document.getElementById('qqpRefillDays').value = String(valid);
+  document.querySelectorAll('#qqpRefillPills button').forEach(btn => {
+    const active = Number(btn.getAttribute('data-days')) === valid;
+    btn.classList.toggle('btn-orange', active);
+    btn.classList.toggle('btn-outline', !active);
+  });
+  if (overrideNextDate) {
+    document.getElementById('qqpNextRefillDate').value = overrideNextDate;
+  } else {
+    recalcQuickNextRefill();
+  }
+}
+
+function recalcQuickNextRefill() {
+  const disp = document.getElementById('qqpDispensingDate').value;
+  const days = Math.min(84, parseInt(document.getElementById('qqpRefillDays').value, 10) || 28);
+  if (!disp) return;
+  const d = new Date(disp + 'T00:00:00');
+  d.setDate(d.getDate() + days);
+  document.getElementById('qqpNextRefillDate').value = d.toISOString().split('T')[0];
+}
+
+async function saveQueueQuickPatient(e) {
+  e.preventDefault();
+  const editId = document.getElementById('qqpPatientId').value;
+  const nationalId = document.getElementById('qqpNationalId').value.trim();
+  if (!nationalId) return showToast('National ID is required');
+
+  const existing = editId ? patients.find(x => x.id === editId) : null;
+  const dispDate = document.getElementById('qqpDispensingDate').value || new Date().toISOString().split('T')[0];
+  const refillPeriod = Math.min(84, parseInt(document.getElementById('qqpRefillDays').value, 10) || 28);
+  const nextRefillDate = document.getElementById('qqpNextRefillDate').value || dispDate;
+
+  const p = existing || {
+    id: crypto.randomUUID(),
+    drugsList: [],
+    extraApprovals: [],
+    imported: false,
+    isBlocked: false,
+    cardColor: '#ffffff',
+    createdAt: new Date().toISOString()
+  };
+
+  p.nationalId = nationalId;
+  p.patientName = document.getElementById('qqpPatientName').value.trim();
+  p.phoneNumber = document.getElementById('qqpPhoneNumber').value.trim();
+  p.approvalNumber = document.getElementById('qqpApprovalNumber').value.trim();
+  p.policyNumber = document.getElementById('qqpPolicyNumber').value.trim();
+  p.insuranceCompany = document.getElementById('qqpInsuranceCompany').value.trim();
+  p.policyStartDate = document.getElementById('qqpPolicyStart').value;
+  p.policyEndDate = document.getElementById('qqpPolicyEnd').value;
+  p.dispensingDate = dispDate;
+  p.refillPeriod = refillPeriod;
+  p.nextRefillDate = nextRefillDate;
+  p.generalNote = document.getElementById('qqpGeneralNote').value.trim();
+
+  if (!p.inQueue) {
+    p.inQueue = true;
+    p.queueNumber = getNextUniqueQueueNumber();
+  }
+  if (!existing) patients.unshift(p);
+
+  await persistPatient(p);
+  closeModal('queueQuickPatientModal');
+  const sug = document.getElementById('queueSearchSuggestions');
+  if (sug) sug.innerHTML = '';
+  const inp = document.getElementById('dispenseSearchInput');
+  if (inp) inp.value = '';
+
+  refreshAllViews();
+  showToast(`✅ ${p.patientName || p.nationalId} — #${p.queueNumber}`);
+  openQueuePrintModal(p.id);
 }
 
 async function changeQueueColor(id, color) {
@@ -1974,9 +2161,19 @@ function openRefillCompleteModal(id) {
   document.getElementById('completePatientId').value = id;
   document.getElementById('completeDispenseDate').value = new Date().toISOString().split('T')[0];
   const validDays = [28, 56, 84].includes(Number(p.refillPeriod)) ? Number(p.refillPeriod) : 28;
-  document.getElementById('completeRefillDays').value = String(validDays);
-  recalcCompleteNextRefill();
+  setCompleteRefillDays(validDays);
   document.getElementById('refillCompleteModal').classList.add('open');
+}
+
+function setCompleteRefillDays(days) {
+  const valid = [28, 56, 84].includes(Number(days)) ? Number(days) : 28;
+  document.getElementById('completeRefillDays').value = String(valid);
+  document.querySelectorAll('#completeRefillPills button').forEach(btn => {
+    const active = Number(btn.getAttribute('data-days')) === valid;
+    btn.classList.toggle('btn-orange', active);
+    btn.classList.toggle('btn-outline', !active);
+  });
+  recalcCompleteNextRefill();
 }
 
 function recalcCompleteNextRefill() {
@@ -2797,20 +2994,30 @@ function openAttachmentsForForm() {
   openAttachmentsModal(pid, document.getElementById('patientName').value || document.getElementById('nationalId').value || 'New Record');
 }
 
+let activeAttachId = null;
+
 function openAttachmentsModal(patientId, labelOverride = '') {
   activeAttachPatientId = patientId;
+  activeAttachId = null;
   const p = patients.find(x => x.id === patientId);
   document.getElementById('attachModalSubtitle').textContent =
-    labelOverride || (p ? `${p.patientName || p.nationalId} — ID: ${p.nationalId}` : 'Images & PDF Documents');
+    labelOverride || (p ? `${p.patientName || p.nationalId} — ID: ${p.nationalId}` : t('attSub'));
   document.getElementById('attachPreviewStage').innerHTML = `
     <div style="text-align:center; color:var(--text-muted); padding:24px;">
       <i class="fa-solid fa-photo-film fa-3x" style="color:var(--orange-500); margin-bottom:10px;"></i>
-      <p>Click any image or PDF on the left to preview &amp; zoom here.</p>
+      <p>${t('attEmptyHint')}</p>
     </div>`;
-  document.getElementById('attachPreviewTitle').textContent = 'Select a file to preview';
+  document.getElementById('attachPreviewTitle').textContent = t('attSelectPreview');
   document.getElementById('attachDownloadLink').style.display = 'none';
   renderAttachGallery();
   document.getElementById('attachmentsModal').classList.add('open');
+
+  const list = attachmentsByPatient[patientId] || [];
+  if (list.length > 0) {
+    previewAttachment(list[0].id);
+  } else {
+    updateAttachNavControls();
+  }
 }
 
 function handleAttachDrop(ev) {
@@ -2866,6 +3073,8 @@ async function uploadAttachmentFiles(fileList) {
   renderAttachGallery();
   updateFormAttachCount();
   renderPatients();
+  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  if (list.length > 0) previewAttachment(list[0].id);
   showToast('✅ Files uploaded & archived for 1 year');
 }
 
@@ -2882,8 +3091,9 @@ function renderAttachGallery() {
 
   grid.innerHTML = list.map(att => {
     const isPdf = (att.file_type || '').includes('pdf') || /\.pdf$/i.test(att.file_name);
+    const isActive = att.id === activeAttachId ? 'active' : '';
     return `
-      <div class="attach-item-card" onclick="previewAttachment('${att.id}')">
+      <div class="attach-item-card ${isActive}" onclick="previewAttachment('${att.id}')">
         <div class="attach-thumb">
           ${isPdf
             ? `<div class="css-art-pdf-badge"></div>`
@@ -2900,11 +3110,32 @@ function renderAttachGallery() {
   }).join('');
 }
 
+function updateAttachNavControls() {
+  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const idx = list.findIndex(x => x.id === activeAttachId);
+  const counter = document.getElementById('attachNavCounter');
+  const prevBtn = document.getElementById('attachPrevBtn');
+  const nextBtn = document.getElementById('attachNextBtn');
+  if (counter) counter.textContent = list.length > 0 && idx >= 0 ? `${idx + 1} / ${list.length}` : `0 / ${list.length}`;
+  if (prevBtn) prevBtn.disabled = list.length <= 1;
+  if (nextBtn) nextBtn.disabled = list.length <= 1;
+}
+
+function navigateAttachment(delta) {
+  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  if (list.length === 0) return;
+  let idx = list.findIndex(x => x.id === activeAttachId);
+  if (idx < 0) idx = 0;
+  else idx = (idx + delta + list.length) % list.length;
+  previewAttachment(list[idx].id);
+}
+
 function previewAttachment(attId) {
   const list = attachmentsByPatient[activeAttachPatientId] || [];
   const att = list.find(x => x.id === attId);
   if (!att) return;
 
+  activeAttachId = attId;
   attachPreviewScale = 1;
   document.getElementById('attachPreviewTitle').textContent = att.file_name;
   const dl = document.getElementById('attachDownloadLink');
@@ -2918,7 +3149,16 @@ function previewAttachment(attId) {
   } else {
     stage.innerHTML = `<img id="attachPreviewImg" src="${escapeAttr(att.public_url)}" alt="${escapeAttr(att.file_name)}" />`;
   }
+  renderAttachGallery();
+  updateAttachNavControls();
 }
+
+document.addEventListener('keydown', (e) => {
+  const modal = document.getElementById('attachmentsModal');
+  if (!modal || !modal.classList.contains('open')) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); navigateAttachment(document.documentElement.dir === 'rtl' ? 1 : -1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); navigateAttachment(document.documentElement.dir === 'rtl' ? -1 : 1); }
+});
 
 function zoomAttachPreview(delta) {
   const img = document.getElementById('attachPreviewImg');
@@ -2958,11 +3198,11 @@ async function deleteAttachment(attId) {
 }
 
 
-// ==================== 18. Thermal Print Preview Modal (Queue Row Print) ====================
-let tpState = { patientId: null, delivery: false, watermark: false, type: 'label' };
+// ==================== 18. Thermal Print Preview Modal (Queue Row & Multi-Select Print) ====================
+let tpState = { patientIds: [], delivery: false, watermark: false, type: 'label' };
 
 function openQueuePrintModal(patientId) {
-  tpState.patientId = patientId;
+  tpState.patientIds = [patientId];
   renderThermalPreview();
   document.getElementById('thermalPrintModal').classList.add('open');
 }
@@ -2985,13 +3225,13 @@ function setTpPrinterType(type) {
   renderThermalPreview();
 }
 
-function buildThermalCardHtml(p, isPreview = true) {
+function buildThermalCardHtml(p, idx = 0, isPreview = true, addPageBreak = false) {
   const nowStr = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const phName = currentUser ? `Pharmacy ${currentUser.pharmacy_code}` : 'MIRS Insurance';
-  const idSvgId = isPreview ? 'tp-id-bc-prev' : 'tp-id-bc-print';
+  const idSvgId = isPreview ? `tp-id-bc-prev-${idx}` : `tp-id-bc-print-${idx}`;
 
   return `
-    <div class="thermal-label-card" style="position:relative; background:#fff; border:2px solid #0f172a; border-radius:10px; padding:12px; width:${tpState.type === 'epson' ? '76mm' : '100%'}; margin:0 auto; overflow:hidden; color:#000;">
+    <div class="thermal-label-card" style="position:relative; background:#fff; border:2px solid #0f172a; border-radius:10px; padding:12px; width:${tpState.type === 'epson' ? '76mm' : '100%'}; margin:0 auto; overflow:hidden; color:#000; ${addPageBreak ? 'page-break-after:always; break-after:page;' : ''}">
       ${tpState.watermark && tpState.delivery ? `
         <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:2.2rem; font-weight:900; color:rgba(249,115,22,0.14); transform:rotate(-25deg); pointer-events:none;">
           DELIVERY
@@ -3017,25 +3257,29 @@ function buildThermalCardHtml(p, isPreview = true) {
 }
 
 function renderThermalPreview() {
-  const p = patients.find(x => x.id === tpState.patientId);
-  if (!p) return;
-  document.getElementById('tpPreviewStage').innerHTML = buildThermalCardHtml(p, true);
+  const list = (tpState.patientIds || []).map(id => patients.find(x => x.id === id)).filter(Boolean);
+  if (list.length === 0) return;
+  document.getElementById('tpPreviewStage').innerHTML = list.map((p, idx) => buildThermalCardHtml(p, idx, true, false)).join('');
   if (typeof JsBarcode !== 'undefined') {
-    try {
-      JsBarcode('#tp-id-bc-prev', String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
-    } catch {}
+    list.forEach((p, idx) => {
+      try {
+        JsBarcode(`#tp-id-bc-prev-${idx}`, String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
+      } catch {}
+    });
   }
 }
 
 function executeThermalModalPrint() {
-  const p = patients.find(x => x.id === tpState.patientId);
-  if (!p) return;
+  const list = (tpState.patientIds || []).map(id => patients.find(x => x.id === id)).filter(Boolean);
+  if (list.length === 0) return;
   const printArea = document.getElementById('mirsPrintArea');
-  printArea.innerHTML = buildThermalCardHtml(p, false);
+  printArea.innerHTML = list.map((p, idx) => buildThermalCardHtml(p, idx, false, idx < list.length - 1)).join('');
   if (typeof JsBarcode !== 'undefined') {
-    try {
-      JsBarcode('#tp-id-bc-print', String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
-    } catch {}
+    list.forEach((p, idx) => {
+      try {
+        JsBarcode(`#tp-id-bc-print-${idx}`, String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
+      } catch {}
+    });
   }
   closeModal('thermalPrintModal');
   window.print();
