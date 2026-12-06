@@ -5099,10 +5099,10 @@ function renderDmAttachedList() {
 
   box.innerHTML = arr.map((d, idx) => {
     const qty = Number(d.qty) || (d.qrs?.length || 1);
-    const meta = (!d.imageUrl && d.code && typeof resolveProductMeta === 'function') ? resolveProductMeta(d.code) : {};
-    const imgUrl = d.imageUrl || meta.imageUrl || '';
+    const meta = d.code && typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code) : {};
+    const imgUrl = formatAlDawaaMediaUrl(d.imageUrl || meta.imageUrl || '');
     const activeIng = d.activeIngredient || meta.activeIngredient || '';
-    if (imgUrl && !d.imageUrl) d.imageUrl = imgUrl;
+    if (imgUrl && d.imageUrl !== imgUrl) d.imageUrl = imgUrl;
     const isAcute = typeof isAcuteDrugCode === 'function' && isAcuteDrugCode(d.code);
 
     return `
@@ -5110,7 +5110,7 @@ function renderDmAttachedList() {
         <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
           <div id="dm-thumb-${idx}" class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox('${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
             ${imgUrl
-              ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+              ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(d.code || '')}', '${escapeAttr(d.name || '')}', ${idx})" />`
               : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
           </div>
           <div style="min-width:0;">
@@ -5441,15 +5441,15 @@ function renderAcuteTab() {
     return;
   }
 
-  listEl.innerHTML = codes.map(code => {
+  listEl.innerHTML = codes.map((code, idx) => {
     const meta = resolveProductMeta(code);
-    const img = meta.imageUrl || '';
+    const img = formatAlDawaaMediaUrl(meta.imageUrl || '');
     const name = meta.name || `Drug Code ${code}`;
     return `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px; border-radius:12px; background:#fff1f2; border:1.5px solid #fecaca;">
         <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-          <div class="product-thumb-box" style="width:42px; height:42px; flex-shrink:0; background:#fff;">
-            ${img ? `<img src="${escapeAttr(img)}" loading="lazy" alt="${escapeAttr(name)}" />` : `<i class="fa-solid fa-ban" style="color:#dc2626;"></i>`}
+          <div id="acute-thumb-${idx}" class="product-thumb-box" style="width:42px; height:42px; flex-shrink:0; background:#fff;">
+            ${img ? `<img src="${escapeAttr(img)}" loading="lazy" alt="${escapeAttr(name)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(code)}', '${escapeAttr(name)}')" />` : `<i class="fa-solid fa-ban" style="color:#dc2626;"></i>`}
           </div>
           <div style="min-width:0;">
             <div style="font-weight:800; font-size:0.8rem; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeAttr(name)}">${escapeHtml(name)}</div>
@@ -5459,6 +5459,19 @@ function renderAcuteTab() {
         <button type="button" class="btn btn-sm btn-danger" onclick="removeAcuteCode('${escapeAttr(code)}')" title="Remove">✕</button>
       </div>`;
   }).join('');
+
+  codes.forEach((code, idx) => {
+    const meta = resolveProductMeta(code);
+    if (!meta.imageUrl) {
+      resolveMissingProductImageAsync(code, meta.name || '').then(foundUrl => {
+        if (!foundUrl) return;
+        const wrap = document.getElementById(`acute-thumb-${idx}`);
+        if (wrap) {
+          wrap.innerHTML = `<img src="${escapeAttr(foundUrl)}" loading="lazy" alt="${escapeAttr(meta.name || code)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(code)}', '${escapeAttr(meta.name || '')}')" />`;
+        }
+      });
+    }
+  });
 }
 
 
@@ -5583,23 +5596,24 @@ async function querySe7enStrictMatch(name, nameAr = '') {
   return '';
 }
 
-function resolveMissingProductImageAsync(code, name = '') {
+function resolveMissingProductImageAsync(code, name = '', forceRefresh = false) {
   const cleanCode = String(code || '').trim();
   if (!cleanCode) return Promise.resolve('');
 
-  // 1. Check browser cache / local DB first
+  // 1. Check browser cache / local DB first (unless forceRefresh after broken URL)
   const meta = resolveProductMeta(cleanCode);
-  if (meta.imageUrl) return Promise.resolve(meta.imageUrl);
+  if (!forceRefresh && meta.imageUrl) return Promise.resolve(meta.imageUrl);
 
-  if (_imgAttemptedSession.has(cleanCode)) return Promise.resolve('');
-  if (_imgInflight.has(cleanCode)) return _imgInflight.get(cleanCode);
+  const inflightKey = forceRefresh ? `force_${cleanCode}` : cleanCode;
+  if (!forceRefresh && _imgAttemptedSession.has(cleanCode)) return Promise.resolve('');
+  if (_imgInflight.has(inflightKey)) return _imgInflight.get(inflightKey);
 
   const task = (async () => {
     try {
       // 2. Try Al-Dawaa Hybris OCC API direct by 6-digit code
       try {
         const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const tid = controller ? setTimeout(() => controller.abort(), 3500) : null;
+        const tid = controller ? setTimeout(() => controller.abort(), 4000) : null;
         const res = await fetch(`https://stgprevapi.al-dawaa.com/occ/v2/aldawaa/products/${encodeURIComponent(cleanCode)}`, {
           signal: controller ? controller.signal : undefined
         });
@@ -5633,10 +5647,43 @@ function resolveMissingProductImageAsync(code, name = '') {
       _imgAttemptedSession.add(cleanCode);
       return '';
     } finally {
-      _imgInflight.delete(cleanCode);
+      _imgInflight.delete(inflightKey);
     }
   })();
 
-  _imgInflight.set(cleanCode, task);
+  _imgInflight.set(inflightKey, task);
   return task;
+}
+
+async function handleBrokenDrugImage(imgEl, code, name, dmIdx = null) {
+  if (!imgEl) return;
+  if (imgEl.dataset.repairedAttempted === '1') {
+    imgEl.outerHTML = '<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>';
+    return;
+  }
+  imgEl.dataset.repairedAttempted = '1';
+
+  const cleanCode = String(code || '').trim();
+  if (!cleanCode) {
+    imgEl.outerHTML = '<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>';
+    return;
+  }
+
+  // Purge stale broken URL from browser cache
+  const cache = getProductImgCache();
+  if (cache[cleanCode]) {
+    delete cache[cleanCode].imageUrl;
+    saveProductImgCache();
+  }
+
+  const repaired = await resolveMissingProductImageAsync(cleanCode, name, true);
+  if (repaired && repaired !== imgEl.src) {
+    imgEl.src = repaired;
+    if (dmIdx !== null && typeof getDmDrugsArray === 'function') {
+      const arr = getDmDrugsArray();
+      if (arr[dmIdx]) arr[dmIdx].imageUrl = repaired;
+    }
+  } else {
+    imgEl.outerHTML = '<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>';
+  }
 }
