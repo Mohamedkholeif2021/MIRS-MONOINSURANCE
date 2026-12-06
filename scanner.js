@@ -77,7 +77,7 @@ async function initScannerDatabases() {
       NameAr: p?.['أسم المنتج'] || '',
       ActiveIngredient: p?.['Active Ingredient'] || p?.active_ingredient || p?.['المادة الفعالة'] || '',
       Brand: p?.Brand || p?.brand || '',
-      imageUrl: p?.itemurl || p?.ItemURL || p?.image_url || ''
+      imageUrl: (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(p?.itemurl || p?.ItemURL || p?.image_url || '') : (p?.itemurl || p?.ItemURL || p?.image_url || ''))
     })).filter(p => p.Code || p.Name);
     buildMasterBarcodeIndex();
   }

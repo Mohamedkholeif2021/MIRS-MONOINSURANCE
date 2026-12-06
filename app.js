@@ -5229,7 +5229,10 @@ function resolveProductMeta(code) {
   const c = String(code || '').trim();
   if (!c) return {};
   const cache = getProductImgCache();
-  if (cache[c] && cache[c].imageUrl) return cache[c];
+  if (cache[c] && cache[c].imageUrl) {
+    const fixed = formatAlDawaaMediaUrl(cache[c].imageUrl);
+    if (fixed) return { ...cache[c], imageUrl: fixed };
+  }
 
   let prod = null;
   if (window.masterProductsMap && typeof window.masterProductsMap.get === 'function') {
@@ -5239,11 +5242,12 @@ function resolveProductMeta(code) {
     prod = window.productsDB.find(p => String(p.Code || '').trim() === c);
   }
 
-  if (prod && (prod.imageUrl || prod.ActiveIngredient || prod.Name)) {
+  if (prod && (prod.imageUrl || prod.ActiveIngredient || prod.Name || prod.NameAr)) {
     const entry = {
       name: prod.Name || '',
+      nameAr: prod.NameAr || '',
       activeIngredient: prod.ActiveIngredient || '',
-      imageUrl: prod.imageUrl || ''
+      imageUrl: formatAlDawaaMediaUrl(prod.imageUrl || '')
     };
     if (entry.imageUrl) {
       cache[c] = entry;
@@ -5463,73 +5467,118 @@ const _imgInflight = new Map();
 const _imgAttemptedSession = new Set();
 
 function formatAlDawaaMediaUrl(url) {
-  let u = String(url || '').trim();
-  if (!u || /^no\s*image$/i.test(u) || u === 'null') return '';
-  u = u.replace(/^https?:\/\/www\.al-dawaa\.com\/medias\//i, 'https://stgprevapi.al-dawaa.com/medias/');
-  u = u.replace(/^https?:\/\/www\.al-dawaa\.com\/media\//i, 'https://stgprevapi.al-dawaa.com/media/');
-  if (u.startsWith('/')) u = 'https://stgprevapi.al-dawaa.com' + u;
-  return u;
-}
+  if (!url) return '';
+  let clean = String(url)
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '')
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  if (!clean || /^no\s*image$/i.test(clean) || clean === '1' || clean === 'null' || clean === 'undefined' || clean === 'false') return '';
 
-function extractDrugSpecs(nameStr) {
-  const s = String(nameStr || '').toLowerCase();
-  const cleanTokens = s.replace(/[^a-z0-9.\s/]/g, ' ').split(/\s+/).filter(Boolean);
-  const stop = new Set(['tab', 'tabs', 'tablet', 'tablets', 'cap', 'caps', 'capsule', 'mg', 'gm', 'g', 'ml', 'mcg', 'iu', 'syrup', 'susp', 'cream', 'gel', 'drops', 'sachet', 'pack', 'box', 'amp', 'vial', 'pen', 'flexpen']);
-  const tradeWords = cleanTokens.filter(t => /^[a-z]{3,}$/.test(t) && !stop.has(t));
-  // Extract numeric strengths & pack sizes (e.g. 20, 5, 28 from "SEVIKAR 20/5MG 28 TAB")
-  const numbers = (s.match(/\d+(?:\.\d+)?/g) || []);
-  return { tradeWord: tradeWords[0] || '', numbers, rawLower: s };
-}
+  // Rewrite www.al-dawaa.com/medias -> stgprevapi.al-dawaa.com/medias to avoid 403 Forbidden
+  clean = clean.replace(/^https?:\/\/www\.al-dawaa\.com\/medias\//i, 'https://stgprevapi.al-dawaa.com/medias/');
+  clean = clean.replace(/^https?:\/\/www\.al-dawaa\.com\/media\//i, 'https://stgprevapi.al-dawaa.com/media/');
+  clean = clean.replace(/%3[Ff]/g, '?').replace(/%26/g, '&');
 
-async function querySe7enStrictMatch(name) {
-  const specs = extractDrugSpecs(name);
-  if (!specs.tradeWord) return '';
-  const queryText = [specs.tradeWord, ...specs.numbers.slice(0, 3)].join(' ').trim();
-  const qStr = encodeURIComponent(queryText);
-  const gateways = [
-    `https://monosystem.vercel.app/api/se7en?q=${qStr}&page=1&pageSize=20`,
-    `https://api.se-7en.com/api/v1/customer/search?q=${qStr}&page=1&pageSize=20`
-  ];
+  if (clean.startsWith('//')) {
+    clean = 'https:' + clean;
+  } else if (clean.startsWith('/medias/') || clean.startsWith('/media/') || clean.startsWith('/')) {
+    clean = 'https://stgprevapi.al-dawaa.com' + clean;
+  } else if (clean.startsWith('medias/') || clean.startsWith('media/')) {
+    clean = 'https://stgprevapi.al-dawaa.com/' + clean;
+  } else if (!/^https?:\/\//i.test(clean)) {
+    if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(clean)) {
+      clean = 'https://' + clean;
+    } else if (clean.includes('/')) {
+      clean = 'https://stgprevapi.al-dawaa.com/medias/' + clean.replace(/^\/+/, '');
+    } else {
+      return '';
+    }
+  }
 
-  for (const url of gateways) {
+  // Safely encode Arabic characters in path without breaking query string
+  try {
+    const qIdx = clean.indexOf('?');
+    let pathPart = qIdx !== -1 ? clean.slice(0, qIdx) : clean;
+    const queryPart = qIdx !== -1 ? clean.slice(qIdx) : '';
     try {
-      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const tid = controller ? setTimeout(() => controller.abort(), 4500) : null;
-      const res = await fetch(url, {
-        headers: { 'Accept': 'application/json' },
-        signal: controller ? controller.signal : undefined
-      });
-      if (tid) clearTimeout(tid);
-      if (!res.ok) continue;
-      const json = await res.json();
-      const items = Array.isArray(json?.data) ? json.data : [];
-      if (!items.length) continue;
+      pathPart = decodeURI(pathPart);
+    } catch (e1) {
+      pathPart = decodeURI(pathPart.replace(/%(?![0-9a-fA-F]{2})/g, '%25'));
+    }
+    clean = encodeURI(pathPart) + queryPart;
+  } catch (_) {}
 
-      // Score candidates strictly by Trade Name + all Strengths + Pack Size
-      let best = null;
-      let bestScore = -1;
-      for (const cand of items) {
-        const img = cand?.imageUrl || '';
-        if (!img || !img.startsWith('http')) continue;
-        const candTitle = String(cand.title || cand.name || '').toLowerCase();
-        if (!candTitle.includes(specs.tradeWord)) continue;
+  return clean;
+}
 
-        let score = 10;
-        let allNumsMatch = true;
-        for (const num of specs.numbers) {
-          const re = new RegExp(`(^|[^0-9.])${num.replace('.', '\\.')}([^0-9.]|$)`);
-          if (re.test(candTitle)) score += 10;
-          else allNumsMatch = false;
+function extractDrugSpecs(nameStr, nameArStr = '') {
+  const s = String(nameStr || '').toLowerCase();
+  const sAr = String(nameArStr || '').trim();
+  const cleanTokens = s.replace(/[^a-z0-9.\s/]/g, ' ').split(/\s+/).filter(Boolean);
+  const stop = new Set(['tab', 'tabs', 'tablet', 'tablets', 'cap', 'caps', 'capsule', 'mg', 'gm', 'g', 'ml', 'mcg', 'iu', 'syrup', 'susp', 'cream', 'gel', 'drops', 'sachet', 'pack', 'box', 'amp', 'vial', 'pen', 'flexpen', 'max', 'pro']);
+  const tradeWords = cleanTokens.filter(t => /^[a-z]{3,}$/.test(t) && !stop.has(t));
+  const arWords = sAr.replace(/[^\u0621-\u064A\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3);
+  const numbers = (s.match(/\d+(?:\.\d+)?/g) || []);
+  return { tradeWord: tradeWords[0] || '', tradeWordAr: arWords[0] || '', numbers, rawLower: s };
+}
+
+async function querySe7enStrictMatch(name, nameAr = '') {
+  const specs = extractDrugSpecs(name, nameAr);
+  if (!specs.tradeWord && !specs.tradeWordAr) return '';
+
+  const queries = [];
+  if (specs.tradeWord) queries.push([specs.tradeWord, ...specs.numbers.slice(0, 3)].join(' ').trim());
+  if (specs.tradeWordAr) queries.push([specs.tradeWordAr, ...specs.numbers.slice(0, 3)].join(' ').trim());
+
+  for (const queryText of queries) {
+    const qStr = encodeURIComponent(queryText);
+    const gateways = [
+      `https://monosystem.vercel.app/api/se7en?q=${qStr}&page=1&pageSize=20`,
+      `https://api.se-7en.com/api/v1/customer/search?q=${qStr}&page=1&pageSize=20`
+    ];
+
+    for (const url of gateways) {
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const tid = controller ? setTimeout(() => controller.abort(), 4500) : null;
+        const res = await fetch(url, {
+          headers: { 'Accept': 'application/json' },
+          signal: controller ? controller.signal : undefined
+        });
+        if (tid) clearTimeout(tid);
+        if (!res.ok) continue;
+        const json = await res.json();
+        const items = Array.isArray(json?.data) ? json.data : [];
+        if (!items.length) continue;
+
+        let best = null;
+        let bestScore = -1;
+        for (const cand of items) {
+          const rawImg = cand?.imageUrl || '';
+          const img = formatAlDawaaMediaUrl(rawImg) || rawImg;
+          if (!img || !img.startsWith('http')) continue;
+          const candTitle = String(cand.title || cand.name || '').toLowerCase();
+          const hasTrade =
+            (specs.tradeWord && candTitle.includes(specs.tradeWord)) ||
+            (specs.tradeWordAr && candTitle.includes(specs.tradeWordAr));
+          if (!hasTrade) continue;
+
+          let score = 10;
+          let allNumsMatch = true;
+          for (const num of specs.numbers) {
+            const re = new RegExp(`(^|[^0-9.])${num.replace('.', '\\.')}([^0-9.]|$)`);
+            if (re.test(candTitle)) score += 10;
+            else allNumsMatch = false;
+          }
+          if (specs.numbers.length > 0 && !allNumsMatch) continue;
+          if (score > bestScore) {
+            bestScore = score;
+            best = img;
+          }
         }
-        // Strict: if target has numbers (strength + pack size), require all to match
-        if (specs.numbers.length > 0 && !allNumsMatch) continue;
-        if (score > bestScore) {
-          bestScore = score;
-          best = img;
-        }
-      }
-      if (best) return best;
-    } catch (_) {}
+        if (best) return best;
+      } catch (_) {}
+    }
   }
   return '';
 }
@@ -5572,8 +5621,8 @@ function resolveMissingProductImageAsync(code, name = '') {
         }
       } catch (_) {}
 
-      // 3. Fallback: Se7en Server strict Name + Strength + Pack Size match
-      const se7enImg = await querySe7enStrictMatch(name || meta.name || '');
+      // 3. Fallback: Se7en Server strict Name (EN/AR) + Strength + Pack Size match
+      const se7enImg = await querySe7enStrictMatch(name || meta.name || '', meta.nameAr || '');
       if (se7enImg) {
         const cache = getProductImgCache();
         cache[cleanCode] = { ...(cache[cleanCode] || {}), name: name || meta.name || '', imageUrl: se7enImg };
