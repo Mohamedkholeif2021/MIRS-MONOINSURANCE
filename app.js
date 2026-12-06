@@ -1898,7 +1898,14 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
         ${p.isBlocked ? `
           <div class="blocked-card-overlay">
             <span class="badge badge-red" style="font-size:0.86rem; padding:6px 14px;">⛔ ${t('lblBlocked')}</span>
-            <div class="blocked-reason-box bidi-text">${escapeHtml(p.generalNote || (currentLang === 'ar' ? 'تم حظر العميل من الصرف' : 'Patient blocked from dispensing'))}</div>
+            <div class="blocked-reason-box bidi-text">
+              <div style="font-weight:900; font-size:0.95rem; color:#0f172a; margin-bottom:2px;">👤 ${escapeHtml(p.patientName || t('lblInsurancePatient'))}</div>
+              <div class="ltr-code" style="font-size:0.82rem; font-weight:800; color:#b91c1c;">🪪 ${escapeHtml(p.nationalId || '—')}</div>
+              ${(() => {
+                const cleanNote = String(p.generalNote || '').replace(/Branch:\s*[^|]+\|\s*Staff:\s*[^|]+(\|\s*)?/gi, '').trim();
+                return cleanNote ? `<div style="font-size:0.76rem; color:#475569; margin-top:4px;">${escapeHtml(cleanNote)}</div>` : '';
+              })()}
+            </div>
             <button type="button" class="btn btn-sm btn-emerald" onclick="toggleBlockPatient('${p.id}')">🔓 ${t('btnUnblock')}</button>
           </div>` : ''}
         <div class="card-blur-body" style="display:flex; flex-direction:column; gap:10px; flex:1;">
@@ -2009,18 +2016,39 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
           </div>
         </div>
 
-        <!-- Box 5: Inline Quick Note Editor + Presets -->
-        <div class="note-presets-bar" style="margin-bottom:2px;">
-          <button type="button" class="note-preset-chip rejected" onclick="appendCardNotePreset('${p.id}', 'Rejected')">❌ Rejected</button>
-          <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Milk')">🥛 Milk</button>
-          <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Sensor')">📟 Insulin Sensor</button>
-          <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Pump')">💉 Insulin Pump</button>
+        <!-- Box 5: Clear Labeled Inline Quick Note Editor + Presets -->
+        <div style="background:#fffbeb; border:1.5px solid #fcd34d; border-radius:10px; padding:7px 9px; display:flex; flex-direction:column; gap:6px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+            <span style="font-size:0.74rem; font-weight:900; color:#92400e;">📝 ${currentLang === 'ar' ? 'الملاحظات (Notes):' : 'Pharmacist Note:'}</span>
+            <div class="note-presets-bar" style="margin-bottom:0;">
+              <button type="button" class="note-preset-chip rejected" onclick="appendCardNotePreset('${p.id}', 'Rejected')">❌ Rejected</button>
+              <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Milk')">🥛 Milk</button>
+              <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Sensor')">📟 Insulin Sensor</button>
+              <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Pump')">💉 Insulin Pump</button>
+            </div>
+          </div>
+          <div class="card-note-row" style="display:flex; gap:5px; align-items:center;">
+            <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:7px 10px; font-size:0.82rem; font-weight:700; background:#ffffff; border:1.5px solid #f59e0b; width:100%;"
+                   placeholder="📝 ${t('phNotes')}" value="${escapeAttr(p.generalNote || '')}"
+                   oninput="markCardDirty('${p.id}')" />
+          </div>
         </div>
-        <div class="card-note-row" style="display:flex; gap:5px; align-items:center;">
-          <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:6px 10px; font-size:0.8rem; background:#fffbeb; border-color:#fde68a;"
-                 placeholder="📝 ${t('phNotes')}" value="${escapeAttr(p.generalNote || '')}"
-                 oninput="markCardDirty('${p.id}')" />
-        </div>
+
+        ${(p.drugsList?.length) ? `
+        <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
+          ${p.drugsList.map(d => {
+            const c = String(d.code || '').trim();
+            const isAc = c && typeof isAcuteDrugCode === 'function' && isAcuteDrugCode(c);
+            return `
+              <button type="button" onclick="${c ? `toggleDrugAcuteCode('${escapeAttr(c)}')` : ''}"
+                      title="${c ? (currentLang === 'ar' ? 'اضغط لتحديد/إلغاء كـ Acute' : 'Click to toggle Acute') : ''}"
+                      style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:99px; font-size:0.72rem; font-weight:800; cursor:${c ? 'pointer' : 'default'}; border:1.5px solid ${isAc ? '#ef4444' : '#cbd5e1'}; background:${isAc ? '#fee2e2' : '#f8fafc'}; color:${isAc ? '#b91c1c' : '#334155'};">
+                <span>${isAc ? '🚫' : '💊'}</span>
+                <span style="max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(d.name || c)}</span>
+                ${c ? `<span style="opacity:0.75; font-size:0.66rem;">[${isAc ? 'Acute ✓' : '+Acute'}]</span>` : ''}
+              </button>`;
+          }).join('')}
+        </div>` : ''}
 
         <!-- Always-Visible CSS Art Confirm Bar (Prominent for Imported & Edited Cards) -->
         <div class="card-confirm-bar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:6px 10px;">
@@ -2368,13 +2396,14 @@ async function toggleBlockPatient(id) {
   if (!p) return;
   if (!p.isBlocked) {
     blockTargetPatientId = id;
-    document.getElementById('cssArtBlockReasonInput').value = p.generalNote || '';
+    const cleanNote = String(p.generalNote || '').replace(/Branch:\s*[^|]+\|\s*Staff:\s*[^|]+(\|\s*)?/gi, '').trim();
+    document.getElementById('cssArtBlockReasonInput').value = cleanNote;
     document.getElementById('cssArtBlockModal').classList.add('open');
   } else {
     p.isBlocked = false;
-    await persistPatient(p);
     refreshAllViews();
     showToast('🔓 تم فك الحظر عن العميل');
+    persistPatient(p).catch(err => console.error('Unblock sync error:', err));
   }
 }
 
@@ -2387,9 +2416,9 @@ async function confirmCssArtBlock() {
   // Keep inQueue intact as requested (do NOT remove from Queue!)
   closeModal('cssArtBlockModal');
   blockTargetPatientId = null;
-  await persistPatient(p);
   refreshAllViews();
   showToast('⛔ تم حظر العميل مع بقائه في الطابور');
+  persistPatient(p).catch(err => console.error('Block sync error:', err));
 }
 
 function showPatientFromQueue(id) {
@@ -5074,7 +5103,7 @@ function renderDmAttachedList() {
     return `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px; background:${isAcute ? '#fff1f2' : 'var(--bg-page)'}; border:1.5px solid ${isAcute ? '#fca5a5' : 'var(--border)'}; border-radius:10px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
-          <div class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox('${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
+          <div id="dm-thumb-${idx}" class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox('${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
             ${imgUrl
               ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
               : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
@@ -5093,6 +5122,9 @@ function renderDmAttachedList() {
         </div>
 
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          ${d.code ? `<button type="button" class="btn btn-sm ${isAcute ? 'btn-danger' : 'btn-outline'}" onclick="toggleDrugAcuteCode('${escapeAttr(d.code)}')" title="${currentLang === 'ar' ? 'تحديد هذا الصنف كـ Acute' : 'Mark/Unmark as Acute'}" style="font-size:0.74rem;">
+            ${isAcute ? '🚫 Acute ✓' : '🚫 + Acute'}
+          </button>` : ''}
           <button type="button" class="btn btn-sm btn-outline" onclick="changeDmDrugQty(${idx}, -1)">-</button>
           <strong class="ltr-code" style="min-width:24px; text-align:center;">${qty}</strong>
           <button type="button" class="btn btn-sm btn-outline" onclick="changeDmDrugQty(${idx}, 1)">+</button>
@@ -5104,6 +5136,22 @@ function renderDmAttachedList() {
         </div>
       </div>`;
   }).join('');
+
+  // Trigger background Al-Dawaa OCC + Se7en image lookup for any drug still missing an image
+  arr.forEach((d, idx) => {
+    if (!d.imageUrl && d.code) {
+      resolveMissingProductImageAsync(d.code, d.name).then(foundUrl => {
+        if (!foundUrl) return;
+        d.imageUrl = foundUrl;
+        const wrap = document.getElementById(`dm-thumb-${idx}`);
+        if (wrap) {
+          wrap.onclick = () => openImageLightbox(foundUrl, d.name);
+          wrap.title = t('lblClickToZoom');
+          wrap.innerHTML = `<img src="${escapeAttr(foundUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`;
+        }
+      });
+    }
+  });
 }
 
 function scanOrAttachQrToDmDrug(idx) {
@@ -5283,6 +5331,23 @@ function removeAcuteCode(code) {
   refreshAllViews();
 }
 
+function toggleDrugAcuteCode(code) {
+  const c = String(code || '').trim();
+  if (!c) return;
+  const current = getAcuteBlockedCodes();
+  const exists = current.includes(c);
+  if (exists) {
+    saveAcuteBlockedCodes(current.filter(x => x !== c));
+    showToast(`✅ Removed ${c} from Acute`);
+  } else {
+    saveAcuteBlockedCodes([...current, c]);
+    showToast(`🚫 Added ${c} to Acute Blocker`);
+  }
+  if (typeof renderDmAttachedList === 'function') renderDmAttachedList();
+  renderAcuteTab();
+  refreshAllViews();
+}
+
 async function clearAllAcuteCodes() {
   const ok = await showCssArtConfirm('Clear Acute Codes', 'هل تريد مسح جميع أكواد الـ Acute المحظورة؟');
   if (!ok) return;
@@ -5361,4 +5426,139 @@ function renderAcuteTab() {
         <button type="button" class="btn btn-sm btn-danger" onclick="removeAcuteCode('${escapeAttr(code)}')" title="Remove">✕</button>
       </div>`;
   }).join('');
+}
+
+
+// ==================== 23. Al-Dawaa OCC + Se7en Server Strict Image Fallback ====================
+const _imgInflight = new Map();
+const _imgAttemptedSession = new Set();
+
+function formatAlDawaaMediaUrl(url) {
+  let u = String(url || '').trim();
+  if (!u || /^no\s*image$/i.test(u) || u === 'null') return '';
+  u = u.replace(/^https?:\/\/www\.al-dawaa\.com\/medias\//i, 'https://stgprevapi.al-dawaa.com/medias/');
+  u = u.replace(/^https?:\/\/www\.al-dawaa\.com\/media\//i, 'https://stgprevapi.al-dawaa.com/media/');
+  if (u.startsWith('/')) u = 'https://stgprevapi.al-dawaa.com' + u;
+  return u;
+}
+
+function extractDrugSpecs(nameStr) {
+  const s = String(nameStr || '').toLowerCase();
+  const cleanTokens = s.replace(/[^a-z0-9.\s/]/g, ' ').split(/\s+/).filter(Boolean);
+  const stop = new Set(['tab', 'tabs', 'tablet', 'tablets', 'cap', 'caps', 'capsule', 'mg', 'gm', 'g', 'ml', 'mcg', 'iu', 'syrup', 'susp', 'cream', 'gel', 'drops', 'sachet', 'pack', 'box', 'amp', 'vial', 'pen', 'flexpen']);
+  const tradeWords = cleanTokens.filter(t => /^[a-z]{3,}$/.test(t) && !stop.has(t));
+  // Extract numeric strengths & pack sizes (e.g. 20, 5, 28 from "SEVIKAR 20/5MG 28 TAB")
+  const numbers = (s.match(/\d+(?:\.\d+)?/g) || []);
+  return { tradeWord: tradeWords[0] || '', numbers, rawLower: s };
+}
+
+async function querySe7enStrictMatch(name) {
+  const specs = extractDrugSpecs(name);
+  if (!specs.tradeWord) return '';
+  const queryText = [specs.tradeWord, ...specs.numbers.slice(0, 3)].join(' ').trim();
+  const qStr = encodeURIComponent(queryText);
+  const gateways = [
+    `https://monosystem.vercel.app/api/se7en?q=${qStr}&page=1&pageSize=20`,
+    `https://api.se-7en.com/api/v1/customer/search?q=${qStr}&page=1&pageSize=20`
+  ];
+
+  for (const url of gateways) {
+    try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = controller ? setTimeout(() => controller.abort(), 4500) : null;
+      const res = await fetch(url, {
+        headers: { 'Accept': 'application/json' },
+        signal: controller ? controller.signal : undefined
+      });
+      if (tid) clearTimeout(tid);
+      if (!res.ok) continue;
+      const json = await res.json();
+      const items = Array.isArray(json?.data) ? json.data : [];
+      if (!items.length) continue;
+
+      // Score candidates strictly by Trade Name + all Strengths + Pack Size
+      let best = null;
+      let bestScore = -1;
+      for (const cand of items) {
+        const img = cand?.imageUrl || '';
+        if (!img || !img.startsWith('http')) continue;
+        const candTitle = String(cand.title || cand.name || '').toLowerCase();
+        if (!candTitle.includes(specs.tradeWord)) continue;
+
+        let score = 10;
+        let allNumsMatch = true;
+        for (const num of specs.numbers) {
+          const re = new RegExp(`(^|[^0-9.])${num.replace('.', '\\.')}([^0-9.]|$)`);
+          if (re.test(candTitle)) score += 10;
+          else allNumsMatch = false;
+        }
+        // Strict: if target has numbers (strength + pack size), require all to match
+        if (specs.numbers.length > 0 && !allNumsMatch) continue;
+        if (score > bestScore) {
+          bestScore = score;
+          best = img;
+        }
+      }
+      if (best) return best;
+    } catch (_) {}
+  }
+  return '';
+}
+
+function resolveMissingProductImageAsync(code, name = '') {
+  const cleanCode = String(code || '').trim();
+  if (!cleanCode) return Promise.resolve('');
+
+  // 1. Check browser cache / local DB first
+  const meta = resolveProductMeta(cleanCode);
+  if (meta.imageUrl) return Promise.resolve(meta.imageUrl);
+
+  if (_imgAttemptedSession.has(cleanCode)) return Promise.resolve('');
+  if (_imgInflight.has(cleanCode)) return _imgInflight.get(cleanCode);
+
+  const task = (async () => {
+    try {
+      // 2. Try Al-Dawaa Hybris OCC API direct by 6-digit code
+      try {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const tid = controller ? setTimeout(() => controller.abort(), 3500) : null;
+        const res = await fetch(`https://stgprevapi.al-dawaa.com/occ/v2/aldawaa/products/${encodeURIComponent(cleanCode)}`, {
+          signal: controller ? controller.signal : undefined
+        });
+        if (tid) clearTimeout(tid);
+        if (res.ok) {
+          const data = await res.json();
+          const imgs = data.images || [];
+          let found = null;
+          for (const fmt of ['product', 'zoom', 'superZoom', 'thumbnail']) {
+            const m = imgs.find(i => i.format === fmt && i.imageType === 'PRIMARY') || imgs.find(i => i.format === fmt);
+            if (m?.url) { found = formatAlDawaaMediaUrl(m.url); break; }
+          }
+          if (found) {
+            const cache = getProductImgCache();
+            cache[cleanCode] = { ...(cache[cleanCode] || {}), name: name || data.name || '', imageUrl: found };
+            saveProductImgCache();
+            return found;
+          }
+        }
+      } catch (_) {}
+
+      // 3. Fallback: Se7en Server strict Name + Strength + Pack Size match
+      const se7enImg = await querySe7enStrictMatch(name || meta.name || '');
+      if (se7enImg) {
+        const cache = getProductImgCache();
+        cache[cleanCode] = { ...(cache[cleanCode] || {}), name: name || meta.name || '', imageUrl: se7enImg };
+        saveProductImgCache();
+        return se7enImg;
+      }
+
+      _imgAttemptedSession.add(cleanCode);
+      return '';
+    } finally {
+      _imgInflight.delete(cleanCode);
+    }
+  })();
+
+  _imgInflight.set(cleanCode, task);
+  return task;
 }
