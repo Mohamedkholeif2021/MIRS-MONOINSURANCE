@@ -619,6 +619,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   await initScannerDatabases();
   await checkAuthSession();
   initUniversalDateTodayButtons();
+  initUniversalModalDismiss();
 });
 
 function startAnimatedFavicon() {
@@ -1066,6 +1067,47 @@ function switchTab(tabName) {
 
 function closeModal(id) {
   document.getElementById(id)?.classList.remove('open');
+}
+
+function initUniversalModalDismiss() {
+  if (window._mirsUniversalModalDismissInit) return;
+  window._mirsUniversalModalDismissInit = true;
+
+  let mouseDownTarget = null;
+  document.addEventListener('mousedown', (e) => {
+    mouseDownTarget = e.target;
+  });
+
+  document.addEventListener('click', (e) => {
+    const target = e.target;
+    if (!target || target !== mouseDownTarget) return;
+    if (target.id === 'scannerModalOverlay' && target.classList.contains('open')) {
+      if (typeof closeScannerModal === 'function') closeScannerModal();
+      else closeModal('scannerModalOverlay');
+      return;
+    }
+    if ((target.classList.contains('mirs-modal-backdrop') || target.id === 'attachmentsModal') && target.classList.contains('open')) {
+      closeModal(target.id);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const openModals = Array.from(document.querySelectorAll('.mirs-modal-backdrop.open, #attachmentsModal.open, #scannerModalOverlay.open'));
+    if (!openModals.length) return;
+    openModals.sort((a, b) => {
+      const za = parseInt(getComputedStyle(a).zIndex, 10) || 0;
+      const zb = parseInt(getComputedStyle(b).zIndex, 10) || 0;
+      return zb - za;
+    });
+    const top = openModals[0];
+    e.preventDefault();
+    if (top.id === 'scannerModalOverlay' && typeof closeScannerModal === 'function') {
+      closeScannerModal();
+    } else if (top.id) {
+      closeModal(top.id);
+    }
+  });
 }
 
 function showToast(msg) {
@@ -4585,7 +4627,6 @@ function initLightboxGestureListeners() {
     if (!modal || !modal.classList.contains('open')) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
-    else if (e.key === 'Escape') { closeModal('imageLightboxModal'); }
   });
 }
 
