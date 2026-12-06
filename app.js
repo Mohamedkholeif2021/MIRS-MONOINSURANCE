@@ -986,7 +986,7 @@ function mapDbPatient(row) {
     phoneNumber: row.phone_number || '',
     approvalNumber: row.approval_number || '',
     policyNumber: row.policy_number || '',
-    insuranceCompany: row.insurance_company || '',
+    insuranceCompany: typeof normalizeInsuranceCompanyName === 'function' ? normalizeInsuranceCompanyName(row.insurance_company || '') : (row.insurance_company || ''),
     policyStartDate: row.policy_start_date || '',
     policyEndDate: row.policy_end_date || '',
     policyBeneficiary: row.policy_beneficiary || '',
@@ -1340,7 +1340,7 @@ function verifyInsurancePolicyAPI() {
   chiActiveNationalId = nationalId;
   openChiCompareModal({
     policyNumber: document.getElementById('policyNumber').value.trim(),
-    insuranceCompany: document.getElementById('insuranceCompany').value.trim(),
+    insuranceCompany: normalizeInsuranceCompanyName(document.getElementById('insuranceCompany').value.trim()),
     policyStartDate: document.getElementById('policyStartDate').value,
     policyEndDate: document.getElementById('policyEndDate').value,
     nationalId
@@ -1354,14 +1354,78 @@ let chiTargetPatientId = null;
 let chiActiveNationalId = '';
 let chiActiveExtraMeta = {};
 
-function openQuickIaPolicyCheck() {
+function showMirsPromptModal({ title = '', message = '', placeholder = '', defaultValue = '', isTextarea = false, inputMode = 'text', confirmText = '' } = {}) {
+  return new Promise((resolve) => {
+    let modal = document.getElementById('mirsCustomPromptModal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'mirsCustomPromptModal';
+      modal.className = 'mirs-modal-backdrop';
+      modal.style.zIndex = '200070';
+      document.body.appendChild(modal);
+    }
+
+    const ar = currentLang === 'ar';
+    const okLbl = confirmText || (ar ? 'تأكيد' : 'Confirm');
+    const cancelLbl = ar ? 'إلغاء' : 'Cancel';
+
+    modal.innerHTML = `
+      <div class="mirs-modal" style="max-width:460px; border-top-color: var(--orange-500);">
+        <div class="card-header">
+          <div class="card-title" style="color:var(--navy-900);">
+            <i class="fa-solid fa-shield-halved" style="color:var(--orange-500);"></i>
+            <span>${escapeHtml(title || (ar ? 'إدخال بيانات' : 'Input Required'))}</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" id="mirsPromptCloseBtn">✕</button>
+        </div>
+        ${message ? `<p style="font-size:0.86rem; color:var(--text-muted); font-weight:700; margin-bottom:10px;" class="bidi-text">${escapeHtml(message)}</p>` : ''}
+        ${isTextarea
+          ? `<textarea id="mirsPromptField" class="form-textarea ltr-code" rows="4" placeholder="${escapeAttr(placeholder)}">${escapeHtml(defaultValue)}</textarea>`
+          : `<input type="text" id="mirsPromptField" class="form-input ltr-code" inputmode="${escapeAttr(inputMode)}" placeholder="${escapeAttr(placeholder)}" value="${escapeAttr(defaultValue)}" />`}
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:14px;">
+          <button type="button" class="btn btn-outline" id="mirsPromptCancelBtn">${cancelLbl}</button>
+          <button type="button" class="btn btn-orange" id="mirsPromptOkBtn">${okLbl}</button>
+        </div>
+      </div>`;
+
+    const finish = (val) => {
+      modal.classList.remove('open');
+      resolve(val);
+    };
+
+    modal.classList.add('open');
+    const field = document.getElementById('mirsPromptField');
+    setTimeout(() => field?.focus(), 40);
+
+    document.getElementById('mirsPromptCloseBtn').onclick = () => finish(null);
+    document.getElementById('mirsPromptCancelBtn').onclick = () => finish(null);
+    document.getElementById('mirsPromptOkBtn').onclick = () => finish(field?.value ?? '');
+    if (!isTextarea && field) {
+      field.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(field.value); }
+        else if (e.key === 'Escape') { e.preventDefault(); finish(null); }
+      });
+    }
+  });
+}
+
+async function openQuickIaPolicyCheck() {
   const q = (document.getElementById('searchInput')?.value || '').trim();
   const match = q ? patients.find(p => p.nationalId === q || p.policyNumber === q || (p.patientName || '').toLowerCase() === q.toLowerCase()) : null;
   if (match) {
     checkPatientPolicyFromCard(match.id);
     return;
   }
-  const typed = /^\d{6,15}$/.test(q) ? q : (window.prompt(currentLang === 'ar' ? 'أدخل رقم الهوية / الإقامة للاستعلام:' : 'Enter National / Iqama ID to check:', '') || '').trim();
+  const typedRaw = /^\d{6,15}$/.test(q)
+    ? q
+    : await showMirsPromptModal({
+        title: currentLang === 'ar' ? 'استعلام صلاحية البوليصة' : 'Check Insurance Policy',
+        message: currentLang === 'ar' ? 'أدخل رقم الهوية / الإقامة للاستعلام:' : 'Enter National / Iqama ID to check:',
+        placeholder: '10xxxxxxxx / 2xxxxxxxxx',
+        inputMode: 'numeric',
+        confirmText: currentLang === 'ar' ? 'استعلام وفتح البوابة' : 'Check & Open Portal'
+      });
+  const typed = (typedRaw || '').trim();
   if (!typed) return;
   const existing = patients.find(p => p.nationalId === typed);
   if (existing) {
@@ -1516,7 +1580,8 @@ function parseIaPortalText(rawText) {
     return '';
   };
 
-  const company = pickAfter(['شركة التأمين', 'Insurance Company']);
+  const rawCompany = pickAfter(['شركة التأمين', 'Insurance Company']);
+  const company = typeof normalizeInsuranceCompanyName === 'function' ? normalizeInsuranceCompanyName(rawCompany) : rawCompany;
   const policyNumber = pickAfter(['رقم الوثيقة', 'Policy Number', 'Policy #']);
   const beneficiaryType = pickAfter(['نوع المستفيد', 'Beneficiary Type']);
   const nationalId = pickAfter(['رقم المستفيد', 'Identity Number', 'National ID']);
@@ -1552,15 +1617,27 @@ async function smartPasteIaResult() {
   } catch {}
 
   if (!clip || (!clip.includes('رقم الوثيقة') && !clip.includes('شركة التأمين') && !clip.includes('Policy'))) {
-    clip = window.prompt(currentLang === 'ar'
-      ? 'انسخ الصفحة من بوابة هيئة التأمين (Ctrl+A ثم Ctrl+C) والصقها هنا:'
-      : 'Copy the IA Portal result page (Ctrl+A then Ctrl+C) and paste here:', clip || '') || '';
+    const pasted = await showMirsPromptModal({
+      title: 'Smart Paste Result',
+      message: currentLang === 'ar'
+        ? 'انسخ الصفحة من بوابة هيئة التأمين (Ctrl+A ثم Ctrl+C) والصقها هنا:'
+        : 'Copy the IA Portal result page (Ctrl+A then Ctrl+C) and paste here:',
+      placeholder: 'Ctrl+V...',
+      defaultValue: clip || '',
+      isTextarea: true
+    });
+    clip = pasted || '';
   }
   if (!clip.trim()) return;
 
-  const parsed = parseIaPortalText(clip);
+  applyParsedIaTextToModal(clip, false);
+}
+
+function applyParsedIaTextToModal(rawText, silent = false) {
+  const parsed = parseIaPortalText(rawText);
   if (!parsed.company && !parsed.policyNumber && !parsed.endDate) {
-    return showToast(currentLang === 'ar' ? '⚠️ لم يتم التعرف على بيانات وثيقة في النص المنسوخ' : '⚠️ Could not detect policy fields in pasted text');
+    if (!silent) showToast(currentLang === 'ar' ? '⚠️ لم يتم التعرف على بيانات وثيقة في النص المنسوخ' : '⚠️ Could not detect policy fields in pasted text');
+    return false;
   }
 
   if (parsed.policyNumber) document.getElementById('chiNewPolicy').value = parsed.policyNumber;
@@ -1580,7 +1657,26 @@ async function smartPasteIaResult() {
 
   refreshIaCardPreview();
   showToast(currentLang === 'ar' ? '✅ تم استخراج بيانات الوثيقة وتعبئة الحقول بنجاح!' : '✅ Policy details extracted & filled!');
+  return true;
 }
+
+window.addEventListener('message', (event) => {
+  if (event?.data?.type === 'MIRS_IA_RESULT_CAPTURED' && event.data.text) {
+    const modal = document.getElementById('chiCompareModal');
+    if (modal && !modal.classList.contains('open')) {
+      const parsed = parseIaPortalText(event.data.text);
+      if (parsed.nationalId) chiActiveNationalId = parsed.nationalId;
+      openChiCompareModal({
+        policyNumber: parsed.policyNumber || '',
+        insuranceCompany: parsed.company || '',
+        policyStartDate: parsed.startDate || '',
+        policyEndDate: parsed.endDate || '',
+        nationalId: parsed.nationalId || chiActiveNationalId || ''
+      }, true, currentLang === 'ar' ? 'تم استلام بيانات الوثيقة تلقائياً من بوابة هيئة التأمين:' : 'Received policy details automatically from IA Portal:');
+    }
+    applyParsedIaTextToModal(event.data.text, true);
+  }
+});
 
 let _lastAutoClip = '';
 window.addEventListener('focus', async () => {
@@ -1820,7 +1916,7 @@ async function savePatientForm(e, alsoAddToQueue = false) {
     phoneNumber: document.getElementById('phoneNumber').value.trim(),
     approvalNumber,
     policyNumber: document.getElementById('policyNumber').value.trim(),
-    insuranceCompany: document.getElementById('insuranceCompany').value.trim(),
+    insuranceCompany: normalizeInsuranceCompanyName(document.getElementById('insuranceCompany').value.trim()),
     policyStartDate: document.getElementById('policyStartDate').value,
     policyEndDate: document.getElementById('policyEndDate').value,
     policyBeneficiary: window._pendingFormPolicyMeta?.beneficiaryType || existing?.policyBeneficiary || '',
@@ -3522,7 +3618,7 @@ function buildImportRecords(rawRows) {
           nationalId: nid,
           patientName: name,
           phoneNumber: phone,
-          insuranceCompany: company,
+          insuranceCompany: normalizeInsuranceCompanyName(company),
           policyNumber: policy,
           invoiceNumber: invoice,
           dispensingDate: dispDate,
@@ -3576,7 +3672,7 @@ function buildImportRecords(rawRows) {
         nationalId: nid || '0000000000',
         patientName: String(r['Patient Name'] || r['اسم المريض'] || r.patientName || '').trim(),
         phoneNumber: String(r['Mobile'] || r['الجوال'] || r.phoneNumber || '').trim(),
-        insuranceCompany: String(r['Company'] || r['شركة التأمين'] || r.insuranceCompany || '').trim(),
+        insuranceCompany: normalizeInsuranceCompanyName(String(r['Company'] || r['شركة التأمين'] || r.insuranceCompany || '').trim()),
         policyNumber: String(r['Policy #'] || r['رقم البوليصة'] || r.policyNumber || '').trim(),
         policyStartDate: normalizeExcelDate(r['Policy Start'] || r['بداية البوليصة'] || r.policyStartDate),
         policyEndDate: normalizeExcelDate(r['Policy End'] || r['انتهاء البوليصة'] || r.policyEndDate),
@@ -5313,40 +5409,71 @@ function executeThermalModalPrint() {
 
 // ==================== 19. Saudi & Bahrain Insurance Companies + Brand Logos + Premium Combobox ====================
 const INSURANCE_BRAND_META = [
+  { key: /tamaya|تمايا/i, code: 'TAM', bg: '#15803d', fg: '#fde047' },
   { key: /bupa|بوبا/i, code: 'BUPA', bg: '#0079c8', fg: '#ffffff' },
   { key: /tawuniya|tawunyia|التعاونية/i, code: 'TAW', bg: '#15803d', fg: '#ffffff' },
-  { key: /medgulf|ميدغلف/i, code: 'MEDG', bg: '#1d4ed8', fg: '#ffffff' },
+  { key: /medgulf|ميدغلف|ميد\s*غلف/i, code: 'MEDG', bg: '#1d4ed8', fg: '#ffffff' },
   { key: /rajhi|takaful|الراجحي|تكافل/i, code: 'TAK', bg: '#1e3a8a', fg: '#fde047' },
   { key: /saico|سايكو|العربية السعودية للتأمين/i, code: 'SAICO', bg: '#16a34a', fg: '#ffffff' },
-  { key: /gig|axa|الخليج للتأمين/i, code: 'GIG', bg: '#312e81', fg: '#fb923c' },
+  { key: /gig|axa|أكسا|اكسا|الخليج للتأمين/i, code: 'GIG', bg: '#312e81', fg: '#fb923c' },
   { key: /walaa|ولاء/i, code: 'WALAA', bg: '#0284c7', fg: '#ffffff' },
   { key: /malath|ملاذ/i, code: 'MAL', bg: '#0f766e', fg: '#ffffff' },
   { key: /etihad|tradeunion|الاتحاد/i, code: 'ETIHAD', bg: '#b45309', fg: '#ffffff' },
-  { key: /wataniya|الوطنية/i, code: 'WAT', bg: '#047857', fg: '#ffffff' },
   { key: /arabian\s*shield|arabianshield|الدرع/i, code: 'SHLD', bg: '#7c2d12', fg: '#ffffff' },
-  { key: /alinma|الإنماء/i, code: 'INMA', bg: '#4338ca', fg: '#ffffff' },
   { key: /salama|سلامة/i, code: 'SAL', bg: '#059669', fg: '#ffffff' },
   { key: /gulf\s*union|gulfunion|اتحاد الخليج/i, code: 'GUA', bg: '#1e40af', fg: '#ffffff' },
-  { key: /acig|أسيج/i, code: 'ACIG', bg: '#9333ea', fg: '#ffffff' },
+  { key: /acig|أسيج|اسيج/i, code: 'ACIG', bg: '#9333ea', fg: '#ffffff' },
   { key: /buruj|بروج/i, code: 'BRJ', bg: '#b91c1c', fg: '#ffffff' },
   { key: /sagr|sag|الصقر/i, code: 'SAGR', bg: '#0369a1', fg: '#ffffff' },
-  { key: /liva|ليفا/i, code: 'LIVA', bg: '#ea580c', fg: '#ffffff' },
   { key: /mutakamela|متكاملة/i, code: 'MUT', bg: '#0f172a', fg: '#38bdf8' },
-  { key: /chubb|تشب/i, code: 'CHUBB', bg: '#be185d', fg: '#ffffff' },
-  { key: /uca|المتحدة/i, code: 'UCA', bg: '#1d4ed8', fg: '#ffffff' },
+  { key: /orient|أورينت|اورينت/i, code: 'ORN', bg: '#9a3412', fg: '#ffffff' },
   { key: /enaya|عناية/i, code: 'ENAYA', bg: '#0d9488', fg: '#ffffff' },
-  { key: /amana|أمانة/i, code: 'AMANA', bg: '#15803d', fg: '#ffffff' },
-  { key: /allianz|أليانز/i, code: 'ALZ', bg: '#003781', fg: '#ffffff' },
-  { key: /alamiya|العالمية/i, code: 'ALM', bg: '#4f46e5', fg: '#ffffff' },
+  { key: /amana|أمانة|امانة/i, code: 'AMANA', bg: '#15803d', fg: '#ffffff' },
   { key: /globemed|غلوب/i, code: 'GMED', bg: '#0284c7', fg: '#ffffff' },
-  { key: /nextcare|نكست/i, code: 'NEXT', bg: '#7c3aed', fg: '#ffffff' },
-  { key: /tcs|cigna|ggi/i, code: 'TCS', bg: '#0f172a', fg: '#fb923c' },
-  { key: /udawi/i, code: 'UDAWI', bg: '#0d9488', fg: '#ffffff' },
-  { key: /gosi|التأمينات/i, code: 'GOSI', bg: '#065f46', fg: '#ffffff' }
+  { key: /tcs|cigna|ggi/i, code: 'TCS', bg: '#0f172a', fg: '#fb923c' }
 ];
 
+const INSURANCE_NORMALIZE_RULES = [
+  { re: /globemed.*(etihad|union|الاتحاد)|غلوب\s*ميد.*الاتحاد/i, name: 'Globemed (Al Etihad)' },
+  { re: /globemed.*(amana|أمانة|امانة)|غلوب\s*ميد.*(أمانة|امانة)/i, name: 'Globemed (Amana)' },
+  { re: /globemed.*(arabia|العربية)|غلوب\s*ميد.*العربية/i, name: 'Globemed (Arabia)' },
+  { re: /globemed.*(mutakamela|allianz|متكاملة|أليانز|اليانز)|غلوب\s*ميد.*(متكاملة|أليانز|اليانز)/i, name: 'Globemed (Mutakamela)' },
+  { re: /globemed.*(orient|أورينت|اورينت)|غلوب\s*ميد.*(أورينت|اورينت)/i, name: 'Globemed (Orient)' },
+  { re: /globemed.*(salama|سلامة)|غلوب\s*ميد.*سلامة/i, name: 'Globemed (SALAMA)' },
+  { re: /globemed.*(enaya|عناية)|غلوب\s*ميد.*عناية/i, name: 'Globemed (Saudi Enaya)' },
+  { re: /globemed.*(walaa|ولاء)|غلوب\s*ميد.*ولاء/i, name: 'Globemed (Walaa)' },
+  { re: /tcs.*(acig|أسيج|اسيج)/i, name: 'TCS (ACIG)' },
+  { re: /tcs.*(sagr|sag|الصقر)/i, name: 'TCS (Al Sagr)' },
+  { re: /tcs.*(arabian\s*shield|arabianshield|الدرع)/i, name: 'TCS (ArabianShield)' },
+  { re: /tcs.*(buruj|بروج)/i, name: 'TCS (Buruj)' },
+  { re: /tcs.*(cigna|سيجنا)/i, name: 'TCS (Cigna)' },
+  { re: /tcs.*(ggi|gulf\s*general|الخليجية\s*العامة)/i, name: 'TCS (GGI)' },
+  { re: /tcs.*(enaya|عناية)/i, name: 'TCS (Saudi Enaya)' },
+  { re: /tcs.*(medgulf|ميدغلف|ميد\s*غلف)/i, name: 'TCS(MedGulf)' },
+  { re: /tamaya|تمايا/i, name: 'TAMAYA (TAWUNYIA)' },
+  { re: /bupa|بوبا/i, name: 'BUPA' },
+  { re: /tawuniya|tawunyia|التعاونية/i, name: 'TAWUNYIA' },
+  { re: /medgulf|ميدغلف|ميد\s*غلف/i, name: 'MedGulf' },
+  { re: /saico|سايكو|العربية\s*السعودية\s*للتأمين/i, name: 'SAICO' },
+  { re: /gig|axa|أكسا|اكسا|الخليج\s*للتأمين/i, name: 'GIG (Previously AXA)' },
+  { re: /gulf\s*union|gulfunion|اتحاد\s*الخليج/i, name: 'GulfUnion Al Ahlia' },
+  { re: /malath|ملاذ/i, name: 'Malath' },
+  { re: /takaful|rajhi|الراجحي|تكافل/i, name: 'TAKAFUL' },
+  { re: /walaa|ولاء/i, name: 'WALAA' },
+  { re: /arabian\s*shield|arabianshield|الدرع\s*العربي/i, name: 'Arabian Shield' }
+];
+
+function normalizeInsuranceCompanyName(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return '';
+  for (const rule of INSURANCE_NORMALIZE_RULES) {
+    if (rule.re.test(clean)) return rule.name;
+  }
+  return clean;
+}
+
 function getInsuranceCompanyLogoHtml(companyName, size = 26) {
-  const name = String(companyName || '').trim();
+  const name = normalizeInsuranceCompanyName(companyName);
   if (!name) return '';
   const hit = INSURANCE_BRAND_META.find(b => b.key.test(name));
   const code = hit ? hit.code : name.replace(/[^A-Za-z\u0600-\u06FF]/g, '').slice(0, 3).toUpperCase() || 'INS';
@@ -5358,54 +5485,36 @@ function getInsuranceCompanyLogoHtml(companyName, size = 26) {
 
 const INSURANCE_COMPANY_GROUPS = [
   {
-    labelEn: 'Saudi Arabia (KSA)',
-    labelAr: 'المملكة العربية السعودية',
+    labelEn: 'Insurance Companies',
+    labelAr: 'شركات التأمين المعتمدة',
     items: [
-      'Bupa Arabia (بوبا العربية)',
-      'Tawuniya (التعاونية)',
-      'Al Rajhi Takaful (تكافل الراجحي)',
-      'MedGulf (ميدغلف)',
-      'SAICO (سايكو)',
-      'GIG (Previously AXA) (مجموعة الخليج للتأمين)',
-      'Malath (ملاذ للتأمين)',
-      'Gulf Union Al Ahlia (اتحاد الخليج الأهلية)',
-      'Walaa (ولاء للتأمين)',
-      'Al-Etihad (الاتحاد للتأمين)',
-      'Wataniya (الوطنية للتأمين)',
-      'Arabian Shield (الدرع العربي)',
-      'Alinma Tokio Marine (الإنماء طوكيو)',
-      'Salama (سلامة للتأمين)',
-      'ACIG (أسيج للتأمين)',
-      'Buruj (بروج للتأمين)',
-      'Al-Sagr (الصقر للتأمين)',
-      'LIVA (ليفا للتأمين)',
-      'Mutakamela (متكاملة)',
-      'Chubb Arabia (تشب)',
-      'UCA (المتحدة للتأمين)',
-      'Saudi Enaya (عناية السعودية)',
-      'Amana Cooperative (أمانة للتأمين)',
-      'Allianz Saudi Fransi (أليانز)',
-      'Al-Alamiya (العالمية للتأمين)',
-      'Udawi',
-      'GOSI',
-      'Nextcare (Allianz)',
-      'Nextcare (Al Jazeera)',
-      'Nextcare (Walaa)',
-      'Globemed (Arabia)',
+      'Arabian Shield',
+      'BUPA',
+      'GIG (Previously AXA)',
+      'Globemed (Al Etihad)',
       'Globemed (Amana)',
-      'Globemed (Al Jazeera)',
-      'Globemed (Saudi Enaya)',
-      'Globemed (ALLIANZ)',
-      'Globemed (Walaa)',
+      'Globemed (Arabia)',
+      'Globemed (Mutakamela)',
+      'Globemed (Orient)',
       'Globemed (SALAMA)',
+      'Globemed (Saudi Enaya)',
+      'Globemed (Walaa)',
+      'GulfUnion Al Ahlia',
+      'Malath',
+      'MedGulf',
+      'SAICO',
+      'TAKAFUL',
+      'TAMAYA (TAWUNYIA)',
+      'TAWUNYIA',
+      'TCS (ACIG)',
+      'TCS (Al Sagr)',
+      'TCS (ArabianShield)',
+      'TCS (Buruj)',
       'TCS (Cigna)',
       'TCS (GGI)',
-      'TCS (Al Sagr)',
-      'TCS (Buruj)',
-      'TCS (ACIG)',
-      'TCS (UCA)',
-      'TCS (TradeUnion)',
-      'TCS (ArabianShield)'
+      'TCS (Saudi Enaya)',
+      'TCS(MedGulf)',
+      'WALAA'
     ]
   }
 ];
