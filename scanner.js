@@ -680,14 +680,21 @@ function renderScannedGroups(highlightKey = null) {
     return;
   }
 
-  listEl.innerHTML = groups.map(grp => {
+  window._lbGalleries = window._lbGalleries || {};
+  window._lbGalleries['scanner'] = groups.map(grp => ({
+    url: grp.imageUrl ? (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(grp.imageUrl) : grp.imageUrl) : '',
+    name: grp.name || 'Product',
+    qty: (grp.qrs || []).length || 1
+  }));
+
+  listEl.innerHTML = groups.map((grp, grpIdx) => {
     const isFlash = grp.key === highlightKey ? 'flash-update' : '';
     const borderCol = grp.unregistered ? 'var(--red-600)' : 'var(--navy-900)';
     return `
       <div class="qr-item-group-card ${isFlash}" style="border-inline-start-color:${borderCol};">
         <div class="qr-item-header">
           <div style="display:flex; gap:12px; align-items:flex-start;">
-            <div class="product-thumb-box large" ${grp.imageUrl ? `onclick="openImageLightbox('${escapeAttr(grp.imageUrl)}', '${escapeAttr(grp.name)}')" title="اضغط للتكبير والزوم"` : ''}>
+            <div class="product-thumb-box large" ${grp.imageUrl ? `onclick="openImageLightbox('${escapeAttr(grp.imageUrl)}', '${escapeAttr(grp.name)}', { galleryKey: 'scanner', index: ${grpIdx}, qty: ${(grp.qrs || []).length || 1} })" title="اضغط للتكبير والزوم"` : ''}>
               ${grp.imageUrl
                 ? `<img src="${escapeAttr(grp.imageUrl)}" alt="${escapeAttr(grp.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-2x\\' style=\\'color:var(--navy-900);\\'></i>'" />`
                 : `<i class="fa-solid fa-pills fa-2x" style="color:var(--navy-900);"></i>`}

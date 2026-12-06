@@ -1111,46 +1111,24 @@ function getRefillCountdown(nextRefillDate) {
 }
 
 // ==================== 6. Insurance Policy CHI Check & Compare (In-Page Vercel API) ====================
-async function verifyInsurancePolicyAPI() {
+function verifyInsurancePolicyAPI() {
   const nationalId = document.getElementById('nationalId').value.trim();
-  const policyNumber = document.getElementById('policyNumber').value.trim();
-  const endpoint = window.MIRS_CONFIG?.INSURANCE_API_URL || '/api/check-chi';
-
-  if (!nationalId && !policyNumber) return showToast('Enter National ID or Policy # first');
-
-  try {
-    showToast('⏳ Checking CHI policy...');
-    const headers = { 'Content-Type': 'application/json' };
-    if (window.MIRS_CONFIG?.INSURANCE_API_KEY) {
-      headers['Authorization'] = `Bearer ${window.MIRS_CONFIG.INSURANCE_API_KEY}`;
-    }
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ nationalId, policyNumber })
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-
-    if (data.requiresPortalOrApi) {
-      openChiCompareModal({
-        policyNumber: document.getElementById('policyNumber').value,
-        insuranceCompany: document.getElementById('insuranceCompany').value,
-        policyStartDate: document.getElementById('policyStartDate').value,
-        policyEndDate: document.getElementById('policyEndDate').value
-      }, true, data.blockedBy);
-      return;
-    }
-
-    openChiCompareModal(data, false);
-  } catch (err) {
-    openChiCompareModal({
-      policyNumber: document.getElementById('policyNumber').value,
-      insuranceCompany: document.getElementById('insuranceCompany').value,
-      policyStartDate: document.getElementById('policyStartDate').value,
-      policyEndDate: document.getElementById('policyEndDate').value
-    }, true, 'Connect CHI_UPSTREAM_API_URL in Vercel Env Vars');
+  if (!nationalId) {
+    return showToast(currentLang === 'ar' ? 'أدخل رقم الهوية / الإقامة أولاً' : 'Enter National / Iqama ID first');
   }
+
+  chiTargetPatientId = null;
+  chiActiveNationalId = nationalId;
+  openChiCompareModal({
+    policyNumber: document.getElementById('policyNumber').value.trim(),
+    insuranceCompany: document.getElementById('insuranceCompany').value.trim(),
+    policyStartDate: document.getElementById('policyStartDate').value,
+    policyEndDate: document.getElementById('policyEndDate').value,
+    nationalId
+  }, true, currentLang === 'ar'
+    ? 'تم فتح بوابة هيئة التأمين ونسخ رقم الهوية — الصقه ثم انسخ النتيجة واضغط Smart Paste Result:'
+    : 'IA Portal opened & National ID copied — paste ID, copy result, then click Smart Paste Result:');
+  openIaPortalWithId();
 }
 
 let chiTargetPatientId = null;
@@ -1173,7 +1151,10 @@ function openQuickIaPolicyCheck() {
   }
   chiTargetPatientId = null;
   chiActiveNationalId = typed;
-  openChiCompareModal({ policyNumber: '', insuranceCompany: '', policyStartDate: '', policyEndDate: '', nationalId: typed }, true, currentLang === 'ar' ? 'بوابة هيئة التأمين (ia.gov.sa) — اضغط لفتح البوابة بنسخ الهوية تلقائياً أو أدخل البيانات:' : 'IA Portal (ia.gov.sa) — open portal with auto-copied ID or enter details:', null);
+  openChiCompareModal({ policyNumber: '', insuranceCompany: '', policyStartDate: '', policyEndDate: '', nationalId: typed }, true, currentLang === 'ar'
+    ? 'تم فتح بوابة هيئة التأمين ونسخ رقم الهوية — الصقه ثم انسخ النتيجة واضغط Smart Paste Result:'
+    : 'IA Portal opened & National ID copied — paste ID, copy result, then click Smart Paste Result:', null);
+  openIaPortalWithId();
 }
 
 let _iaPopupRef = null;
@@ -1488,6 +1469,7 @@ async function applyChiPolicyUpdate() {
       if (chiActiveExtraMeta.maxLimit && chiActiveExtraMeta.maxLimit !== '—') p.policyMaxLimit = chiActiveExtraMeta.maxLimit;
       if (chiActiveExtraMeta.uploadDate) p.policyUploadDate = chiActiveExtraMeta.uploadDate;
       await persistPatient(p);
+      markCardPolicyUpdatedGlow(p.id);
       refreshAllViews();
     }
     chiTargetPatientId = null;
@@ -1870,9 +1852,13 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
     else if (p.nextRefillDate && p.nextRefillDate <= weekStr) cardStatusCls = 'card-upcoming-soon';
 
     const policyAlertHtml = getPolicyRefillWarning(p, pol);
+    const glowMap = window._policyUpdatedGlowMap;
+    const glowInfo = glowMap ? glowMap.get(p.id) : null;
+    const isPolicyGlowing = !!(glowInfo && glowInfo.expiresAt > Date.now());
+    const glowCls = isPolicyGlowing ? `card-policy-glow card-glow-c${glowInfo.colorIdx}` : '';
 
     return `
-      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''}">
+      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''} ${glowCls}" data-patient-id="${escapeAttr(p.id)}">
         ${p.isBlocked ? `
           <div class="blocked-card-overlay">
             <span class="badge badge-red" style="font-size:0.86rem; padding:6px 14px;">⛔ ${t('lblBlocked')}</span>
@@ -1901,6 +1887,7 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             </div>
           </div>
           <div style="display:flex; gap:4px; flex-wrap:wrap;">
+            ${isPolicyGlowing ? `<span class="policy-updated-glow-pill">✨ ${currentLang === 'ar' ? 'تم تحديث البوليصة' : 'Policy Updated'}</span>` : ''}
             ${p.inQueue ? `<span class="badge badge-orange">${t('lblQueueHash')}${p.queueNumber}</span>` : ''}
             ${p.isBlocked ? `<span class="badge badge-red">${t('lblBlocked')}</span>` : ''}
           </div>
@@ -4075,8 +4062,15 @@ function renderQrDataHub() {
     return String(val);
   };
 
-  container.innerHTML = filtered.map(entry => {
+  window._lbGalleries = window._lbGalleries || {};
+  container.innerHTML = filtered.map((entry, entryIdx) => {
     const totalItems = (entry.items || []).reduce((sum, it) => sum + (it.qrs?.length || 0), 0);
+    const gKey = `qrhub_${entryIdx}`;
+    window._lbGalleries[gKey] = (entry.items || []).map(it => ({
+      url: it.imageUrl ? (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(it.imageUrl) : it.imageUrl) : '',
+      name: it.name || 'Product',
+      qty: (it.qrs || []).length || 1
+    }));
     return `
     <div class="card" style="border-inline-start:5px solid #0284c7; margin-bottom:0;">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding-bottom:10px; border-bottom:1px dashed var(--border); margin-bottom:10px;">
@@ -4094,10 +4088,10 @@ function renderQrDataHub() {
       </div>
 
       <div style="display:flex; flex-direction:column; gap:10px;">
-        ${(entry.items || []).map(it => `
+        ${(entry.items || []).map((it, itemIdx) => `
           <div style="background:var(--bg-page); border:1px solid var(--border); border-radius:10px; padding:10px;">
             <div style="display:flex; gap:12px; align-items:center; margin-bottom:8px;">
-              <div class="product-thumb-box large" style="width:68px; height:68px;" ${it.imageUrl ? `onclick="openImageLightbox('${escapeAttr(it.imageUrl)}', '${escapeAttr(it.name)}')" title="${t('lblClickToZoom')}"` : ''}>
+              <div class="product-thumb-box large" style="width:68px; height:68px;" ${it.imageUrl ? `onclick="openImageLightbox('${escapeAttr(it.imageUrl)}', '${escapeAttr(it.name)}', { galleryKey: '${gKey}', index: ${itemIdx}, qty: ${(it.qrs || []).length || 1} })" title="${t('lblClickToZoom')}"` : ''}>
                 ${it.imageUrl
                   ? `<img src="${escapeAttr(it.imageUrl)}" alt="${escapeAttr(it.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
                   : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
@@ -4358,14 +4352,21 @@ function openHistoryDrugsModal(cacheKey) {
   if (!entry) return;
   document.getElementById('hdModalTitle').textContent = entry.title || t('dmTitle');
   const body = document.getElementById('hdModalBody');
+  window._lbGalleries = window._lbGalleries || {};
+  window._lbGalleries['hd'] = entry.drugs.map(d => {
+    const meta = typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code, d.name) : {};
+    const imgUrl = typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(d.imageUrl || meta.imageUrl || '') : (d.imageUrl || meta.imageUrl || '');
+    return { url: imgUrl, name: d.name || 'Product', qty: Number(d.qty) || (d.qrs?.length || 1) };
+  });
   body.innerHTML = entry.drugs.map((d, idx) => {
     const meta = typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code, d.name) : {};
     const imgUrl = typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(d.imageUrl || meta.imageUrl || '') : (d.imageUrl || meta.imageUrl || '');
     const activeIng = d.activeIngredient || meta.activeIngredient || '';
+    const itemQty = Number(d.qty) || (d.qrs?.length || 1);
     return `
     <div style="background:var(--bg-page); border:1.5px solid var(--border); border-radius:10px; padding:10px;">
       <div style="display:flex; gap:12px; align-items:center; margin-bottom:8px;">
-        <div class="product-thumb-box large" style="width:60px; height:60px;" ${imgUrl ? `onclick="openImageLightbox(this.querySelector('img')?.currentSrc || this.querySelector('img')?.src || '${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
+        <div class="product-thumb-box large" style="width:60px; height:60px;" ${imgUrl ? `onclick="openImageLightbox(this.querySelector('img')?.currentSrc || this.querySelector('img')?.src || '${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}', { galleryKey: 'hd', index: ${idx}, qty: ${itemQty} })" title="${t('lblClickToZoom')}"` : ''}>
           ${imgUrl
             ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(d.code || '')}', '${escapeAttr(d.name || '')}', ${idx})" />`
             : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
@@ -4420,18 +4421,172 @@ function showProductQrModal(rawData, title = 'Product QR', subtitle = '') {
 }
 
 
-// ==================== 16. Product Image Zoom Lightbox ====================
+// ==================== 16. Product Image Zoom Lightbox (Gallery + Touch + Arrows) ====================
 let lightboxScale = 1;
+let lightboxItems = [];
+let lightboxIndex = 0;
 
-function openImageLightbox(url, title = 'Product Image') {
+function markCardPolicyUpdatedGlow(patientId) {
+  if (!patientId) return;
+  window._policyUpdatedGlowMap = window._policyUpdatedGlowMap || new Map();
+  window._policyGlowCounter = (window._policyGlowCounter || 0) + 1;
+  const colorIdx = window._policyGlowCounter % 6;
+  const expiresAt = Date.now() + 15000;
+  window._policyUpdatedGlowMap.set(patientId, { expiresAt, colorIdx });
+
+  setTimeout(() => {
+    const cur = window._policyUpdatedGlowMap?.get(patientId);
+    if (cur && cur.expiresAt <= Date.now()) {
+      window._policyUpdatedGlowMap.delete(patientId);
+      const cardEl = document.querySelector(`.patient-card[data-patient-id="${CSS.escape(patientId)}"]`);
+      if (cardEl) {
+        cardEl.classList.remove('card-policy-glow', 'card-glow-c0', 'card-glow-c1', 'card-glow-c2', 'card-glow-c3', 'card-glow-c4', 'card-glow-c5');
+        cardEl.querySelectorAll('.policy-updated-glow-pill').forEach(el => el.remove());
+      }
+    }
+  }, 15200);
+}
+
+function openImageLightbox(url, title = 'Product Image', opts = {}) {
   const safeUrl = (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(url) : url) || url;
   if (!safeUrl) return;
-  lightboxScale = 1;
-  const img = document.getElementById('lightboxImg');
-  img.src = safeUrl;
-  img.style.transform = 'scale(1)';
-  document.getElementById('lightboxTitle').textContent = title || 'Product Image';
+
+  let rawGallery = Array.isArray(opts.items) ? opts.items : null;
+  if (!rawGallery && opts.galleryKey && window._lbGalleries?.[opts.galleryKey]) {
+    rawGallery = window._lbGalleries[opts.galleryKey];
+  }
+
+  if (rawGallery && rawGallery.length > 0) {
+    const normalized = rawGallery.map((it, i) => ({
+      url: (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(it.url) : it.url) || it.url || '',
+      name: it.name || 'Product',
+      qty: Number(it.qty) || 1,
+      origIdx: i
+    })).filter(it => it.url);
+
+    const targetOrigIdx = typeof opts.index === 'number' ? opts.index : -1;
+    let startIdx = normalized.findIndex(it => it.origIdx === targetOrigIdx);
+    if (startIdx < 0) startIdx = normalized.findIndex(it => it.url === safeUrl);
+    if (startIdx < 0) {
+      normalized.unshift({ url: safeUrl, name: title || 'Product Image', qty: Number(opts.qty) || 1, origIdx: -1 });
+      startIdx = 0;
+    } else if (safeUrl) {
+      normalized[startIdx].url = safeUrl;
+    }
+    lightboxItems = normalized;
+    lightboxIndex = startIdx;
+  } else {
+    lightboxItems = [{ url: safeUrl, name: title || 'Product Image', qty: Number(opts.qty) || 1 }];
+    lightboxIndex = 0;
+  }
+
+  renderLightboxActiveItem();
+  initLightboxGestureListeners();
   document.getElementById('imageLightboxModal').classList.add('open');
+}
+
+function renderLightboxActiveItem() {
+  if (!lightboxItems.length) return;
+  const item = lightboxItems[lightboxIndex] || lightboxItems[0];
+  lightboxScale = 1;
+
+  const img = document.getElementById('lightboxImg');
+  img.src = item.url;
+  img.style.transform = 'scale(1)';
+
+  const titleEl = document.getElementById('lightboxTitle');
+  if (titleEl) titleEl.textContent = item.name || 'Product Image';
+
+  const counterEl = document.getElementById('lightboxCounter');
+  if (counterEl) {
+    if (lightboxItems.length > 1) {
+      counterEl.style.display = 'inline-flex';
+      counterEl.textContent = `${lightboxIndex + 1} / ${lightboxItems.length}`;
+    } else {
+      counterEl.style.display = 'none';
+    }
+  }
+
+  const capBar = document.getElementById('lightboxCaptionBar');
+  const nameEl = document.getElementById('lightboxItemName');
+  const qtyEl = document.getElementById('lightboxItemQty');
+  if (capBar && nameEl && qtyEl) {
+    capBar.style.display = 'flex';
+    nameEl.textContent = item.name || 'Product Image';
+    const qtyLabel = currentLang === 'ar' ? `الكمية: ${item.qty || 1}` : `Qty: ${item.qty || 1}`;
+    qtyEl.textContent = qtyLabel;
+  }
+
+  const prevBtn = document.getElementById('lightboxPrevBtn');
+  const nextBtn = document.getElementById('lightboxNextBtn');
+  const showNav = lightboxItems.length > 1;
+  if (prevBtn) prevBtn.style.display = showNav ? 'inline-flex' : 'none';
+  if (nextBtn) nextBtn.style.display = showNav ? 'inline-flex' : 'none';
+
+  const strip = document.getElementById('lightboxThumbsStrip');
+  if (strip) {
+    if (lightboxItems.length > 1) {
+      strip.style.display = 'flex';
+      strip.innerHTML = lightboxItems.map((it, idx) => `
+        <button type="button" class="lightbox-strip-item ${idx === lightboxIndex ? 'active' : ''}" onclick="selectLightboxIndex(${idx})" title="${escapeAttr(it.name)}">
+          <img src="${escapeAttr(it.url)}" alt="${escapeAttr(it.name)}" />
+          <span class="lightbox-strip-name bidi-text">${escapeHtml(it.name)}</span>
+          <span class="lightbox-strip-qty">${currentLang === 'ar' ? 'كمية' : 'Qty'}: ${it.qty || 1}</span>
+        </button>`).join('');
+      const activeEl = strip.querySelector('.lightbox-strip-item.active');
+      if (activeEl && activeEl.scrollIntoView) {
+        activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+      }
+    } else {
+      strip.style.display = 'none';
+      strip.innerHTML = '';
+    }
+  }
+}
+
+function stepLightbox(delta) {
+  if (lightboxItems.length <= 1) return;
+  lightboxIndex = (lightboxIndex + delta + lightboxItems.length) % lightboxItems.length;
+  renderLightboxActiveItem();
+}
+
+function selectLightboxIndex(idx) {
+  if (idx < 0 || idx >= lightboxItems.length) return;
+  lightboxIndex = idx;
+  renderLightboxActiveItem();
+}
+
+function initLightboxGestureListeners() {
+  if (window._mirsLightboxGesturesInit) return;
+  window._mirsLightboxGesturesInit = true;
+
+  const stage = document.getElementById('lightboxStage');
+  if (stage) {
+    let touchStartX = 0;
+    let touchStartY = 0;
+    stage.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches.length === 1) {
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+      }
+    }, { passive: true });
+    stage.addEventListener('touchend', (e) => {
+      if (!e.changedTouches || !e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - touchStartX;
+      const dy = e.changedTouches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        stepLightbox(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('imageLightboxModal');
+    if (!modal || !modal.classList.contains('open')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
+    else if (e.key === 'Escape') { closeModal('imageLightboxModal'); }
+  });
 }
 
 function zoomLightbox(delta) {
@@ -5090,6 +5245,13 @@ function renderDmAttachedList() {
     return;
   }
 
+  window._lbGalleries = window._lbGalleries || {};
+  window._lbGalleries['dm'] = arr.map(d => {
+    const meta = d.code && typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code) : {};
+    const imgUrl = formatAlDawaaMediaUrl(d.imageUrl || meta.imageUrl || '');
+    return { url: imgUrl, name: d.name || 'Product', qty: Number(d.qty) || (d.qrs?.length || 1) };
+  });
+
   box.innerHTML = arr.map((d, idx) => {
     const qty = Number(d.qty) || (d.qrs?.length || 1);
     const meta = d.code && typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code) : {};
@@ -5101,7 +5263,7 @@ function renderDmAttachedList() {
     return `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px; background:${isAcute ? '#fff1f2' : 'var(--bg-page)'}; border:1.5px solid ${isAcute ? '#fca5a5' : 'var(--border)'}; border-radius:10px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
-          <div id="dm-thumb-${idx}" class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox(this.querySelector('img')?.currentSrc || this.querySelector('img')?.src || '${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
+          <div id="dm-thumb-${idx}" class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox(this.querySelector('img')?.currentSrc || this.querySelector('img')?.src || '${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}', { galleryKey: 'dm', index: ${idx}, qty: ${qty} })" title="${t('lblClickToZoom')}"` : ''}>
             ${imgUrl
               ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(d.code || '')}', '${escapeAttr(d.name || '')}', ${idx})" />`
               : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
@@ -5141,9 +5303,10 @@ function renderDmAttachedList() {
       resolveMissingProductImageAsync(d.code, d.name).then(foundUrl => {
         if (!foundUrl) return;
         d.imageUrl = foundUrl;
+        if (window._lbGalleries?.dm?.[idx]) window._lbGalleries.dm[idx].url = foundUrl;
         const wrap = document.getElementById(`dm-thumb-${idx}`);
         if (wrap) {
-          wrap.onclick = () => openImageLightbox(foundUrl, d.name);
+          wrap.onclick = () => openImageLightbox(foundUrl, d.name, { galleryKey: 'dm', index: idx, qty: Number(d.qty) || (d.qrs?.length || 1) });
           wrap.title = t('lblClickToZoom');
           wrap.innerHTML = `<img src="${escapeAttr(foundUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`;
         }
@@ -5676,12 +5839,13 @@ async function handleBrokenDrugImage(imgEl, code, name, dmIdx = null) {
   if (repaired && repaired !== imgEl.src) {
     imgEl.src = repaired;
     if (imgEl.parentElement) {
-      imgEl.parentElement.onclick = () => openImageLightbox(repaired, name);
+      imgEl.parentElement.onclick = () => openImageLightbox(repaired, name, dmIdx !== null ? { galleryKey: 'dm', index: dmIdx } : { galleryKey: 'hd', index: dmIdx });
       imgEl.parentElement.title = t('lblClickToZoom');
     }
     if (dmIdx !== null && typeof getDmDrugsArray === 'function') {
       const arr = getDmDrugsArray();
       if (arr[dmIdx]) arr[dmIdx].imageUrl = repaired;
+      if (window._lbGalleries?.dm?.[dmIdx]) window._lbGalleries.dm[dmIdx].url = repaired;
     }
   } else {
     imgEl.outerHTML = '<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>';

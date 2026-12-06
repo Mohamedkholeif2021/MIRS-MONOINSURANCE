@@ -2855,3 +2855,200 @@ tr.queue-row-highlight td {
   padding: 0 5px;
   border-radius: 6px;
 }
+
+/* ==================== Lightbox Carousel, Caption & Sibling Thumbnails ==================== */
+.lightbox-carousel-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lightbox-carousel-wrap .lightbox-stage {
+  flex: 1;
+  touch-action: pan-y;
+}
+
+.lightbox-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: rgba(15, 37, 68, 0.85);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.lightbox-nav-btn:hover {
+  background: #ea580c;
+  transform: translateY(-50%) scale(1.08);
+}
+
+.lightbox-nav-btn.prev {
+  left: 10px;
+}
+
+.lightbox-nav-btn.next {
+  right: 10px;
+}
+
+.lightbox-caption-bar {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0f2544 0%, #1e3a5f 100%);
+  border: 1.5px solid #334155;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.lightbox-item-name {
+  font-family: 'Cairo', 'Tajawal', 'Segoe UI', sans-serif;
+  font-size: 1rem;
+  font-weight: 900;
+  color: #fde68a;
+  letter-spacing: 0.2px;
+  flex: 1;
+  min-width: 160px;
+}
+
+.lightbox-item-qty {
+  font-family: 'Cairo', 'Segoe UI', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: #ffffff;
+  background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%);
+  border: 1px solid #fb923c;
+  padding: 4px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(234, 88, 12, 0.35);
+}
+
+.lightbox-thumbs-strip {
+  margin-top: 10px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 6px 4px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.lightbox-strip-item {
+  flex: 0 0 auto;
+  width: 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 9px;
+  border: 2px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.lightbox-strip-item:hover {
+  border-color: #94a3b8;
+  transform: translateY(-1px);
+}
+
+.lightbox-strip-item.active {
+  border-color: #ea580c;
+  background: #fff7ed;
+  box-shadow: 0 3px 10px rgba(234, 88, 12, 0.25);
+}
+
+.lightbox-strip-item img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.lightbox-strip-name {
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #0f2544;
+  text-align: center;
+  line-height: 1.15;
+  max-width: 74px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightbox-strip-qty {
+  font-size: 0.66rem;
+  font-weight: 900;
+  color: #ffffff;
+  background: #0f2544;
+  padding: 1px 6px;
+  border-radius: 99px;
+}
+
+/* ==================== 15s Color-Changing Glow After Policy Update ==================== */
+@keyframes policyCardGlowShift {
+  0% {
+    border-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35), 0 0 22px rgba(16, 185, 129, 0.55);
+  }
+  25% {
+    border-color: #3b82f6;
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.35), 0 0 24px rgba(59, 130, 246, 0.55);
+  }
+  50% {
+    border-color: #a855f7;
+    box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.35), 0 0 24px rgba(168, 85, 247, 0.55);
+  }
+  75% {
+    border-color: #f97316;
+    box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.35), 0 0 24px rgba(249, 115, 22, 0.55);
+  }
+  100% {
+    border-color: #10b981;
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.35), 0 0 22px rgba(16, 185, 129, 0.55);
+  }
+}
+
+.patient-card.card-policy-glow {
+  border-width: 2.5px !important;
+  animation: policyCardGlowShift 2.8s linear infinite;
+  position: relative;
+}
+
+.patient-card.card-policy-glow.card-glow-c0 { animation-delay: 0s; }
+.patient-card.card-policy-glow.card-glow-c1 { animation-delay: -0.5s; }
+.patient-card.card-policy-glow.card-glow-c2 { animation-delay: -1.0s; }
+.patient-card.card-policy-glow.card-glow-c3 { animation-delay: -1.5s; }
+.patient-card.card-policy-glow.card-glow-c4 { animation-delay: -2.0s; }
+.patient-card.card-policy-glow.card-glow-c5 { animation-delay: -2.4s; }
+
+.policy-updated-glow-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  color: #ffffff;
+  background: linear-gradient(135deg, #059669 0%, #2563eb 100%);
+  padding: 2px 8px;
+  border-radius: 99px;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+}
