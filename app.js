@@ -1818,28 +1818,26 @@ function renderPatients() {
       bNewIds.forEach(id => coveredNewIds.add(id));
       window._renderedImportBatches[b.batchId] = { newIds: bNewIds, linkedActiveIds: bActiveIds };
 
+      const totalBatchCards = visibleNew.length + visibleActive.length;
       htmlParts.push(`
         <div class="import-batch-group-header">
-          <div>
-            <div style="font-size:1rem; font-weight:900; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span>📁 ${escapeHtml(b.fileName || 'Import.xlsx')}</span>
-              <span style="background:rgba(245,158,11,0.22); color:#fde68a; border:1px solid rgba(245,158,11,0.5); padding:2px 10px; border-radius:99px; font-size:0.82rem; font-weight:900;">
-                📅 ${escapeHtml(b.uploadedAtFormatted || '')}
-              </span>
-            </div>
-            <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap; font-size:0.75rem;">
-              <span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}: ${visibleNew.length}</span>
-              <span class="badge" style="background:#2563eb; color:#fff;">🔵 ${isAr ? 'نشط (موجود مسبقاً)' : 'Active (Updated)'}: ${visibleActive.length}</span>
-            </div>
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span style="font-size:0.9rem; font-weight:900; color:#f8fafc;">📅 ${escapeHtml(b.uploadedAtFormatted || '')}</span>
+            <span style="font-size:0.78rem; font-weight:700; color:#94a3b8;">📁 ${escapeHtml(b.fileName || 'Import.xlsx')}</span>
           </div>
-          <button type="button" class="btn btn-sm btn-danger" onclick="deleteImportBatch('${escapeAttr(b.batchId)}')">
-            <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح الباتش (الجديد فقط)' : 'Delete Batch (New Only)'}
-          </button>
+          <div class="batch-header-pills">
+            <span class="batch-pill-total">${totalBatchCards} ${isAr ? 'كارت' : 'CARDS'}</span>
+            <span class="batch-pill-active">⚡ ${visibleActive.length} ${isAr ? 'نشط' : 'Active'}</span>
+            <span class="batch-pill-new">✨ ${visibleNew.length} ${isAr ? 'جديد' : 'New'}</span>
+            <button type="button" class="batch-btn-delete" onclick="deleteImportBatch('${escapeAttr(b.batchId)}')">
+              <i class="fa-solid fa-trash"></i> ${isAr ? 'حذف الباتش' : 'DELETE BATCH'}
+            </button>
+          </div>
         </div>
       `);
 
-      visibleNew.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: false })));
-      visibleActive.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: true })));
+      visibleNew.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: false, batchRole: 'new' })));
+      visibleActive.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: true, batchRole: 'active' })));
     }
 
     const orphanImported = filtered.filter(p => p.imported && !coveredNewIds.has(p.id));
@@ -1898,24 +1896,13 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
     const glowInfo = glowMap ? glowMap.get(p.id) : null;
     const isPolicyGlowing = !!(glowInfo && glowInfo.expiresAt > Date.now());
     const glowCls = isPolicyGlowing ? `card-policy-glow card-glow-c${glowInfo.colorIdx}` : '';
+    const isBlockedRevealed = !!(p.isBlocked && window._revealedBlockedCards?.has(p.id));
+    const cleanBlockReason = p.isBlocked
+      ? String(p.generalNote || '').replace(/Branch:\s*[^|]+\|\s*Staff:\s*[^|]+(\|\s*)?/gi, '').trim()
+      : '';
 
     return `
-      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''} ${glowCls}" data-patient-id="${escapeAttr(p.id)}">
-        ${p.isBlocked ? `
-          <div class="blocked-card-overlay">
-            <span class="badge badge-red" style="font-size:0.86rem; padding:6px 14px;">⛔ ${t('lblBlocked')}</span>
-            <div class="blocked-reason-box bidi-text">
-              <div style="font-weight:900; font-size:0.95rem; color:#0f172a; margin-bottom:2px;">👤 ${escapeHtml(p.patientName || t('lblInsurancePatient'))}</div>
-              <div class="ltr-code" style="font-size:0.82rem; font-weight:800; color:#b91c1c;">🪪 ${escapeHtml(p.nationalId || '—')}</div>
-              ${(() => {
-                const cleanNote = String(p.generalNote || '').replace(/Branch:\s*[^|]+\|\s*Staff:\s*[^|]+(\|\s*)?/gi, '').trim();
-                return cleanNote ? `<div style="font-size:0.76rem; color:#475569; margin-top:4px;">${escapeHtml(cleanNote)}</div>` : '';
-              })()}
-            </div>
-            <button type="button" class="btn btn-sm btn-emerald" onclick="toggleBlockPatient('${p.id}')">🔓 ${t('btnUnblock')}</button>
-          </div>` : ''}
-        <div class="card-blur-body" style="display:flex; flex-direction:column; gap:10px; flex:1;">
-        ${isActiveBlue ? `<div class="active-blue-watermark">🔵 ACTIVE</div>` : (p.imported ? `<div class="imported-watermark">${t('lblImported').toUpperCase()}</div>` : '')}
+      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''} ${isBlockedRevealed ? 'is-revealed' : ''} ${glowCls}" data-patient-id="${escapeAttr(p.id)}">
         <div class="patient-card-top">
           <div>
             <div style="font-weight:900; font-size:1.05rem; color:var(--navy-900);" class="bidi-text">
@@ -1928,12 +1915,31 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
               ${p.phoneNumber ? `<span class="ltr-code">📱 ${escapeHtml(p.phoneNumber)}</span>` : ''}
             </div>
           </div>
-          <div style="display:flex; gap:4px; flex-wrap:wrap;">
+          <div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">
+            ${isActiveBlue ? `<span class="active-blue-watermark">⚡ ACTIVE</span>` : (opts.batchRole === 'new' ? `<span class="badge" style="background:#16a34a; color:#fff;">✨ NEW</span>` : (p.imported ? `<span class="badge badge-navy">${t('lblImported').toUpperCase()}</span>` : ''))}
             ${isPolicyGlowing ? `<span class="policy-updated-glow-pill">✨ ${currentLang === 'ar' ? 'تم تحديث البوليصة' : 'Policy Updated'}</span>` : ''}
             ${p.inQueue ? `<span class="badge badge-orange">${t('lblQueueHash')}${p.queueNumber}</span>` : ''}
-            ${p.isBlocked ? `<span class="badge badge-red">${t('lblBlocked')}</span>` : ''}
+            ${p.isBlocked ? `<span class="badge badge-red">⛔ ${t('lblBlocked')}</span>` : ''}
           </div>
         </div>
+        ${p.isBlocked ? `
+          <div class="blocked-banner-bar">
+            <div class="blocked-banner-reason bidi-text">
+              <span>⛔</span>
+              <span>${escapeHtml(cleanBlockReason || (currentLang === 'ar' ? 'هذا العميل محظور' : 'Blocked Patient'))}</span>
+            </div>
+            <div class="blocked-banner-actions">
+              <button type="button" class="blocked-show-btn" onclick="toggleRevealBlockedCard('${p.id}')">
+                ${isBlockedRevealed
+                  ? (currentLang === 'ar' ? '🙈 إخفاء البيانات' : '🙈 Hide Data')
+                  : (currentLang === 'ar' ? '👁️ إظهار البيانات' : '👁️ Show Data')}
+              </button>
+              <button type="button" class="blocked-unblock-btn" onclick="toggleBlockPatient('${p.id}')">
+                🔓 ${t('btnUnblock')}
+              </button>
+            </div>
+          </div>` : ''}
+        <div class="card-blur-body" style="display:flex; flex-direction:column; gap:10px; flex:1;">
 
         <!-- Box 1: Distinct Editable Approval / Policy / Invoice Pills (with 1-Click Copy) -->
         <div class="card-codes-grid">
@@ -2343,6 +2349,26 @@ function initUniversalDateTodayButtons() {
   });
   obs.observe(document.body, { childList: true, subtree: true });
   window._mirsDateTodayObserver = obs;
+}
+
+function toggleRevealBlockedCard(id) {
+  window._revealedBlockedCards = window._revealedBlockedCards || new Set();
+  const card = document.querySelector(`.patient-card[data-patient-id="${CSS.escape(id)}"]`);
+  if (window._revealedBlockedCards.has(id)) {
+    window._revealedBlockedCards.delete(id);
+    if (card) {
+      card.classList.remove('is-revealed');
+      const btn = card.querySelector('.blocked-show-btn');
+      if (btn) btn.innerHTML = currentLang === 'ar' ? '👁️ إظهار البيانات' : '👁️ Show Data';
+    }
+  } else {
+    window._revealedBlockedCards.add(id);
+    if (card) {
+      card.classList.add('is-revealed');
+      const btn = card.querySelector('.blocked-show-btn');
+      if (btn) btn.innerHTML = currentLang === 'ar' ? '🙈 إخفاء البيانات' : '🙈 Hide Data';
+    }
+  }
 }
 
 function setCardDateToday(id, field) {
@@ -3383,17 +3409,14 @@ function buildImportRecords(rawRows) {
     }
   }
 
-  // Match against existing patients by Approval # OR (National ID + Approval #) OR (National ID + Invoice #)
-  const existingByApproval = new Map();
+  // Match against existing patients ONLY when BOTH National ID AND Approval # match
   const existingByNidApr = new Map();
-  const existingByNidInv = new Map();
   for (const p of patients) {
     const aprK = String(p.approvalNumber || '').trim().toLowerCase();
     const nidK = String(p.nationalId || '').trim().toLowerCase();
-    const invK = String(p.invoiceNumber || '').trim().toLowerCase();
-    if (aprK && aprK !== 'imported') existingByApproval.set(aprK, p);
-    if (nidK && aprK && aprK !== 'imported') existingByNidApr.set(`${nidK}|${aprK}`, p);
-    if (nidK && invK) existingByNidInv.set(`${nidK}|${invK}`, p);
+    if (nidK && nidK !== '0000000000' && aprK && aprK !== 'imported') {
+      existingByNidApr.set(`${nidK}|${aprK}`, p);
+    }
   }
 
   const autoSkipAcute = typeof isAcuteAutoSkipEnabled === 'function' && isAcuteAutoSkipEnabled();
@@ -3405,11 +3428,9 @@ function buildImportRecords(rawRows) {
 
     const nidK = String(rec.nationalId || '').trim().toLowerCase();
     const aprK = String(rec.approvalNumber || '').trim().toLowerCase();
-    const invK = String(rec.invoiceNumber || '').trim().toLowerCase();
-    const match =
-      existingByNidApr.get(`${nidK}|${aprK}`) ||
-      existingByApproval.get(aprK) ||
-      (invK ? existingByNidInv.get(`${nidK}|${invK}`) : null);
+    const match = (nidK && nidK !== '0000000000' && aprK && aprK !== 'imported')
+      ? (existingByNidApr.get(`${nidK}|${aprK}`) || null)
+      : null;
     rec._exists = !!match;
     rec._existingId = match ? match.id : null;
     rec._selected = !acuteInfo.allAcute;
@@ -3437,8 +3458,8 @@ function renderImportPreview() {
     const statusBadge = acuteInfo.allAcute
       ? `<span class="acute-badge-all">🚨 ALL ACUTE (${acuteInfo.acuteCount}/${acuteInfo.total})</span>`
       : (r._exists
-        ? `<span class="badge" style="background:#dbeafe; color:#1d4ed8; border:1px solid #93c5fd;" title="${isAr ? 'موجود مسبقاً — سيتم تحديثه وإظهاره ككارت أزرق نشط في المستورد' : 'Already Active — will update & link as Blue Active card'}">🔵 ${isAr ? 'نشط (موجود)' : 'Active (Exists)'}</span>`
-        : `<span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}</span>`) +
+        ? `<span class="badge" style="background:#2563eb; color:#fff; font-weight:900;" title="${isAr ? 'موجود مسبقاً في بياناتك — سيظهر ككارت أزرق نشط' : 'Already Active in your data'}">⚡ ${isAr ? 'Active (موجود)' : 'Active'}</span>`
+        : `<span class="badge" style="background:#16a34a; color:#fff; font-weight:900;">✨ ${isAr ? 'New (جديد)' : 'New'}</span>`) +
         (acuteInfo.acuteCount > 0 ? ` <span class="acute-badge-partial">⚠️ Acute ${acuteInfo.acuteCount}/${acuteInfo.total}</span>` : '');
 
     const refillBadge = r._inWindow
@@ -3471,9 +3492,9 @@ function renderImportPreview() {
         <div>
           <strong style="font-size:1rem; color:var(--navy-900);">📋 ${isAr ? 'معاينة الاستيراد قبل الحفظ' : 'Import Preview (Before Saving)'} — ${escapeHtml(pendingImportFileName)}</strong>
           <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
-            <span class="badge" style="background:#e2e8f0; color:#0f172a;">${isAr ? 'إجمالي الموافقات' : 'Total Approvals'}: ${pendingImportRows.length}</span>
-            <span class="badge badge-emerald">🆕 ${isAr ? 'جديد' : 'New'}: ${newCount}</span>
-            <span class="badge badge-orange">⚠️ ${isAr ? 'موجود مسبقاً' : 'Existing'}: ${existsCount}</span>
+            <span class="batch-pill-total" style="padding:3px 10px; font-size:0.74rem;">${pendingImportRows.length} ${isAr ? 'كارت' : 'CARDS'}</span>
+            <span class="batch-pill-active" style="padding:3px 10px; font-size:0.74rem;">⚡ ${existsCount} ${isAr ? 'Active (موجود)' : 'Active'}</span>
+            <span class="batch-pill-new" style="padding:3px 10px; font-size:0.74rem;">✨ ${newCount} ${isAr ? 'New (جديد)' : 'New'}</span>
             <span class="badge" style="background:#dbeafe; color:#1e40af;">🎯 ${isAr ? 'نافذة الريفيل (±3 أيام)' : '±3d Refill Window'}: ${windowCount}</span>
           </div>
         </div>
