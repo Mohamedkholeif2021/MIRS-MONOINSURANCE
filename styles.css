@@ -822,12 +822,36 @@ body {
   position: relative;
   width: 100%;
   aspect-ratio: 4 / 3;
-  max-height: 290px;
+  max-height: 260px;
   background: #07162b;
   border-radius: var(--radius-md);
   overflow: hidden;
   border: 2px solid var(--navy-900);
   flex-shrink: 0;
+  transition: max-height 0.2s ease;
+}
+
+.scanner-left-column.search-mode-active .scanner-camera-box {
+  max-height: 145px;
+}
+
+.scanner-suggestions-box {
+  flex-shrink: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: 10px;
+}
+
+@media (max-width: 960px) {
+  .scanner-camera-box {
+    max-height: 200px;
+  }
+  .scanner-left-column.search-mode-active .scanner-camera-box {
+    max-height: 120px;
+  }
+  .scanner-suggestions-box {
+    max-height: 300px;
+  }
 }
 
 #reader {

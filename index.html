@@ -930,7 +930,7 @@
             <input type="text" id="scannerManualCode" class="form-input ltr-code" autocomplete="off" placeholder="Scan or type QR / GTIN / Code..." data-i18n-placeholder="phManualQr" oninput="handleScannerManualInput(event)" onkeyup="handleScannerManualInput(event)" onchange="handleScannerManualInput(event)" onkeydown="handleScannerManualInputKey(event)" />
             <button type="button" class="btn btn-primary" onclick="processManualScannerCode()" data-i18n="scannerManualAddBtn">Add</button>
           </div>
-          <div id="scannerSearchSuggestions" style="max-height:180px; overflow-y:auto;"></div>
+          <div id="scannerSearchSuggestions" class="scanner-suggestions-box"></div>
           <div id="scannerStatusBanner" style="font-size:0.8rem; color:var(--text-muted); padding:6px 10px; background:var(--bg-page); border-radius:8px; border:1px solid var(--border);">
             Ready — point camera at DataMatrix or QR code.
           </div>

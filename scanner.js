@@ -799,14 +799,17 @@ function toggleScannerSearchMode() {
   window.scannerInputMode = window.scannerInputMode === 'code' ? 'search' : 'code';
   const btn = document.getElementById('scannerSearchToggleBtn');
   const inp = document.getElementById('scannerManualCode');
+  const leftCol = document.querySelector('.scanner-left-column');
   document.getElementById('scannerSearchSuggestions').innerHTML = '';
   const isEn = typeof currentLang !== 'undefined' && currentLang === 'en';
   if (window.scannerInputMode === 'search') {
     btn.classList.replace('btn-outline', 'btn-orange');
+    if (leftCol) leftCol.classList.add('search-mode-active');
     inp.placeholder = isEn ? 'Search by drug name or active ingredient...' : 'ابحث باسم الدواء أو المادة الفعالة...';
     if ((inp.value || '').trim().length >= 2) handleScannerManualInput();
   } else {
     btn.classList.replace('btn-orange', 'btn-outline');
+    if (leftCol) leftCol.classList.remove('search-mode-active');
     inp.placeholder = isEn ? 'Scan barcode or type Code / QR manually...' : 'امسح بالباركود أو اكتب الكود/الـ QR يدوياً...';
   }
   inp.focus();
