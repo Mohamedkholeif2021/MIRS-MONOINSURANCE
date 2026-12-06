@@ -4432,10 +4432,11 @@ function showProductQrModal(rawData, title = 'Product QR', subtitle = '') {
 let lightboxScale = 1;
 
 function openImageLightbox(url, title = 'Product Image') {
-  if (!url) return;
+  const safeUrl = (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(url) : url) || url;
+  if (!safeUrl) return;
   lightboxScale = 1;
   const img = document.getElementById('lightboxImg');
-  img.src = url;
+  img.src = safeUrl;
   img.style.transform = 'scale(1)';
   document.getElementById('lightboxTitle').textContent = title || 'Product Image';
   document.getElementById('imageLightboxModal').classList.add('open');
@@ -5108,7 +5109,7 @@ function renderDmAttachedList() {
     return `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding:10px; background:${isAcute ? '#fff1f2' : 'var(--bg-page)'}; border:1.5px solid ${isAcute ? '#fca5a5' : 'var(--border)'}; border-radius:10px; flex-wrap:wrap;">
         <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:200px;">
-          <div id="dm-thumb-${idx}" class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox('${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
+          <div id="dm-thumb-${idx}" class="product-thumb-box large" style="width:58px; height:58px;" ${imgUrl ? `onclick="openImageLightbox(this.querySelector('img')?.currentSrc || this.querySelector('img')?.src || '${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
             ${imgUrl
               ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(d.code || '')}', '${escapeAttr(d.name || '')}', ${idx})" />`
               : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
@@ -5679,6 +5680,10 @@ async function handleBrokenDrugImage(imgEl, code, name, dmIdx = null) {
   const repaired = await resolveMissingProductImageAsync(cleanCode, name, true);
   if (repaired && repaired !== imgEl.src) {
     imgEl.src = repaired;
+    if (imgEl.parentElement) {
+      imgEl.parentElement.onclick = () => openImageLightbox(repaired, name);
+      imgEl.parentElement.title = t('lblClickToZoom');
+    }
     if (dmIdx !== null && typeof getDmDrugsArray === 'function') {
       const arr = getDmDrugsArray();
       if (arr[dmIdx]) arr[dmIdx].imageUrl = repaired;
