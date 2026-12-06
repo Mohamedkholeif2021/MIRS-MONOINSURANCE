@@ -242,6 +242,7 @@ const I18N = {
     attSelectPreview: 'Select a file to preview',
     attEmptyHint: 'Click any image or PDF on the left to preview & zoom here.',
     attEmptyList: 'No attachments yet.',
+    btnShareFiles: 'Share Files Link',
     lbTitle: 'Product Image',
     lbZoomOut: '➖ Zoom Out',
     lbZoomIn: '➕ Zoom In',
@@ -505,6 +506,7 @@ const I18N = {
     attSelectPreview: 'اختر ملفاً للمعاينة',
     attEmptyHint: 'اضغط على أي صورة أو PDF للمعاينة والتكبير هنا.',
     attEmptyList: 'لا توجد مرفقات بعد.',
+    btnShareFiles: 'مشاركة رابط الملفات',
     lbTitle: 'صورة الصنف',
     lbZoomOut: '➖ تصغير',
     lbZoomIn: '➕ تكبير',
@@ -610,6 +612,8 @@ function setCardLayout(mode) {
 
 // ==================== 2. Initialization & Animated Favicon ====================
 document.addEventListener('DOMContentLoaded', async () => {
+  window._pendingDeepLink = parseMirsRouteFromUrl();
+  initMirsRouter();
   applyLanguage();
   setCardLayout(cardLayoutMode);
   startAnimatedFavicon();
@@ -898,9 +902,17 @@ async function enterAuthenticatedApp() {
   }
 
   applyHistoryPreset();
-  // Always open on Due Today
-  setFilter('today');
-  switchTab('patients');
+  if (window._pendingDeepLink && hasNonDefaultMirsRoute(window._pendingDeepLink)) {
+    const targetRoute = window._pendingDeepLink;
+    window._pendingDeepLink = null;
+    applyMirsRoute(targetRoute, { replace: true });
+  } else {
+    window._isRestoringRoute = true;
+    setFilter('today');
+    switchTab('patients');
+    window._isRestoringRoute = false;
+    pushMirsRoute({ tab: 'patients', filter: 'today' }, true);
+  }
 }
 
 function handleLogout() {
@@ -1052,21 +1064,186 @@ async function removePatientFromStorage(id) {
   if (supabaseClient) await supabaseClient.from('mirs_patients').delete().eq('id', id);
 }
 
-// ==================== 5. Navigation & Modals ====================
-function switchTab(tabName) {
+// ==================== 5. Navigation, Deep-Link Router & 1-Step Back ====================
+const MIRS_VALID_TABS = new Set(['patients', 'add', 'dispensed', 'qrdata', 'history', 'data', 'acute']);
+
+function getActiveTabName() {
+  const activeBtn = document.querySelector('.nav-btn.active[data-tab]');
+  if (activeBtn?.dataset?.tab) return activeBtn.dataset.tab;
+  const activeSec = document.querySelector('.tab-content.active');
+  return activeSec ? activeSec.id.replace(/-tab$/, '') : 'patients';
+}
+
+function parseMirsRouteFromUrl() {
+  try {
+    const sp = new URLSearchParams(window.location.search || '');
+    let tab = (sp.get('tab') || '').trim().toLowerCase();
+    let modal = (sp.get('modal') || '').trim().toLowerCase();
+    const pid = (sp.get('pid') || '').trim();
+    const nid = (sp.get('nid') || '').trim();
+    const att = (sp.get('att') || '').trim();
+    const filter = (sp.get('filter') || '').trim().toLowerCase();
+    const q = (sp.get('q') || '').trim();
+    const scanner = sp.get('scanner');
+
+    if (tab === 'attachments' || (tab === 'files' && (nid || pid || att))) {
+      modal = 'files';
+      tab = 'patients';
+    } else if (tab === 'files' || tab === 'refill-files') {
+      tab = 'data';
+    } else if (tab === 'queue') {
+      tab = 'dispensed';
+    } else if (tab === 'qrhub') {
+      tab = 'qrdata';
+    }
+    if (scanner === '1' || tab === 'scanner') {
+      modal = 'scanner';
+      if (!MIRS_VALID_TABS.has(tab)) tab = 'patients';
+    }
+    if (tab && !MIRS_VALID_TABS.has(tab)) tab = 'patients';
+    return { tab, filter, modal, pid, nid, att, q };
+  } catch {
+    return { tab: '', filter: '', modal: '', pid: '', nid: '', att: '', q: '' };
+  }
+}
+
+function hasNonDefaultMirsRoute(route) {
+  if (!route) return false;
+  return !!(route.tab || route.filter || route.modal || route.pid || route.nid || route.att || route.q);
+}
+
+function buildMirsUrl(state = {}) {
+  const sp = new URLSearchParams();
+  const tab = state.tab || getActiveTabName() || 'patients';
+  if (state.modal === 'files') {
+    sp.set('tab', 'files');
+    if (state.nid) sp.set('nid', state.nid);
+    else if (state.pid) sp.set('pid', state.pid);
+    if (state.att) sp.set('att', state.att);
+  } else {
+    sp.set('tab', tab);
+    if (tab === 'patients' && state.filter) sp.set('filter', state.filter);
+    if (state.modal) sp.set('modal', state.modal);
+    if (state.pid) sp.set('pid', state.pid);
+    if (state.nid) sp.set('nid', state.nid);
+  }
+  if (state.q) sp.set('q', state.q);
+  const qs = sp.toString();
+  return `${window.location.pathname}${qs ? '?' + qs : ''}`;
+}
+
+function pushMirsRoute(state = {}, replace = false) {
+  if (window._isRestoringRoute || !window.history) return;
+  const normalized = {
+    tab: state.tab || getActiveTabName() || 'patients',
+    filter: state.filter !== undefined ? state.filter : (state.tab === 'patients' ? currentFilter : ''),
+    modal: state.modal || '',
+    pid: state.pid || '',
+    nid: state.nid || '',
+    att: state.att || '',
+    q: state.q || ''
+  };
+  const url = buildMirsUrl(normalized);
+  const currentUrl = window.location.pathname + window.location.search;
+  if (replace) {
+    window.history.replaceState(normalized, '', url);
+  } else if (url !== currentUrl) {
+    window.history.pushState(normalized, '', url);
+  }
+}
+
+function closeRoutedModalsSilently() {
+  ['attachmentsModal', 'drugsManagerModal', 'chiCompareModal', 'imageLightboxModal'].forEach(id => {
+    document.getElementById(id)?.classList.remove('open');
+  });
+  const scannerEl = document.getElementById('scannerModalOverlay');
+  if (scannerEl?.classList.contains('open')) {
+    if (typeof closeScannerModal === 'function') closeScannerModal();
+    else scannerEl.classList.remove('open');
+  }
+}
+
+function applyMirsRoute(route, opts = {}) {
+  if (!route) return;
+  window._isRestoringRoute = true;
+  try {
+    closeRoutedModalsSilently();
+    const tab = MIRS_VALID_TABS.has(route.tab) ? route.tab : 'patients';
+    if (tab === 'patients') {
+      if (route.q !== undefined && route.q !== '') {
+        const sEl = document.getElementById('searchInput');
+        if (sEl) sEl.value = route.q;
+      }
+      setFilter(route.filter || 'today');
+    } else if (tab === 'qrdata' && route.q) {
+      const qEl = document.getElementById('qrHubSearchInput');
+      if (qEl) qEl.value = route.q;
+    } else if (tab === 'history' && route.q) {
+      const hEl = document.getElementById('historySearchInput');
+      if (hEl) hEl.value = route.q;
+    }
+    switchTab(tab);
+
+    if (route.modal === 'files') {
+      let targetPid = route.pid;
+      if (!targetPid && route.nid) {
+        const matched = patients.find(x => (x.nationalId || '').trim() === route.nid);
+        if (matched) targetPid = matched.id;
+      }
+      if (!targetPid && route.att) {
+        for (const [pidKey, list] of Object.entries(attachmentsByPatient)) {
+          if ((list || []).some(a => a.id === route.att)) { targetPid = pidKey; break; }
+        }
+      }
+      if (targetPid || route.nid) {
+        openAttachmentsModal(targetPid || `NID:${route.nid}`, '', { nationalId: route.nid, attId: route.att });
+      }
+    } else if (route.modal === 'drugs' && route.pid && typeof openDrugsManager === 'function') {
+      openDrugsManager('patient', route.pid);
+    } else if (route.modal === 'policy' && route.pid) {
+      checkPatientPolicyFromCard(route.pid);
+    } else if (route.modal === 'scanner' && typeof openScannerForTarget === 'function') {
+      openScannerForTarget(route.pid ? 'patient' : 'standalone', route.pid || null);
+    }
+  } finally {
+    window._isRestoringRoute = false;
+  }
+  if (opts.replace) pushMirsRoute(route, true);
+}
+
+function initMirsRouter() {
+  if (window._mirsRouterInit) return;
+  window._mirsRouterInit = true;
+  window.addEventListener('popstate', (ev) => {
+    const state = ev.state && ev.state.tab ? ev.state : parseMirsRouteFromUrl();
+    applyMirsRoute(state);
+  });
+}
+
+function switchTab(tabName, opts = {}) {
+  const safeTab = MIRS_VALID_TABS.has(tabName) ? tabName : 'patients';
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-btn[data-tab]').forEach(el => el.classList.remove('active'));
-  document.getElementById(`${tabName}-tab`)?.classList.add('active');
-  document.querySelector(`.nav-btn[data-tab="${tabName}"]`)?.classList.add('active');
-  if (tabName === 'dispensed') renderQueue();
-  if (tabName === 'patients') renderPatients();
-  if (tabName === 'qrdata') renderQrDataHub();
-  if (tabName === 'history') renderHistoryTab();
-  if (tabName === 'acute' && typeof renderAcuteTab === 'function') renderAcuteTab();
+  document.getElementById(`${safeTab}-tab`)?.classList.add('active');
+  document.querySelector(`.nav-btn[data-tab="${safeTab}"]`)?.classList.add('active');
+  if (safeTab === 'dispensed') renderQueue();
+  if (safeTab === 'patients') renderPatients();
+  if (safeTab === 'qrdata') renderQrDataHub();
+  if (safeTab === 'history') renderHistoryTab();
+  if (safeTab === 'acute' && typeof renderAcuteTab === 'function') renderAcuteTab();
+  if (!window._isRestoringRoute) {
+    pushMirsRoute({ tab: safeTab, filter: safeTab === 'patients' ? currentFilter : '' }, !!opts.replace);
+  }
 }
 
 function closeModal(id) {
-  document.getElementById(id)?.classList.remove('open');
+  const el = document.getElementById(id);
+  const wasOpen = !!el?.classList.contains('open');
+  el?.classList.remove('open');
+  if (wasOpen && !window._isRestoringRoute && ['attachmentsModal', 'drugsManagerModal', 'chiCompareModal', 'scannerModalOverlay'].includes(id)) {
+    const activeTab = getActiveTabName();
+    pushMirsRoute({ tab: activeTab, filter: activeTab === 'patients' ? currentFilter : '' }, false);
+  }
 }
 
 function initUniversalModalDismiss() {
@@ -1714,6 +1891,9 @@ function setFilter(f) {
   currentFilter = f;
   document.querySelectorAll('.filter-chip').forEach(c => c.classList.toggle('active', c.dataset.filter === f));
   renderPatients();
+  if (!window._isRestoringRoute && getActiveTabName() === 'patients') {
+    pushMirsRoute({ tab: 'patients', filter: f });
+  }
 }
 
 function clearFilters() {
@@ -2095,7 +2275,7 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
               <i class="fa-solid fa-qrcode"></i> ${t('btnQR')}
             </button>
             <button class="btn btn-sm btn-outline" onclick="openAttachmentsModal('${p.id}')" title="${t('attHeader')}">
-              📎 ${t('btnFiles')} (${(attachmentsByPatient[p.id] || []).length})
+              📎 ${t('btnFiles')} (${getAttachmentsForPatientOrNid(p.id, p.nationalId).length})
             </button>
           </div>
           <div class="card-actions-group">
@@ -4677,24 +4857,64 @@ function getOrCreateFormPatientId() {
 
 function updateFormAttachCount() {
   const pid = document.getElementById('editingPatientId')?.value || pendingFormPatientId;
-  const count = pid ? (attachmentsByPatient[pid] || []).length : 0;
+  const nid = (document.getElementById('nationalId')?.value || '').trim();
+  const count = (pid || nid) ? getAttachmentsForPatientOrNid(pid || '', nid).length : 0;
   const el = document.getElementById('formAttachCount');
   if (el) el.textContent = `${count} file(s) attached`;
 }
 
 function openAttachmentsForForm() {
   const pid = getOrCreateFormPatientId();
-  openAttachmentsModal(pid, document.getElementById('patientName').value || document.getElementById('nationalId').value || 'New Record');
+  const nid = (document.getElementById('nationalId')?.value || '').trim();
+  openAttachmentsModal(pid, document.getElementById('patientName').value || nid || 'New Record', { nationalId: nid });
 }
 
 let activeAttachId = null;
+let activeAttachNationalId = '';
 
-function openAttachmentsModal(patientId, labelOverride = '') {
-  activeAttachPatientId = patientId;
+function getAttachmentsForPatientOrNid(patientId, nationalIdOverride = '') {
+  const p = patientId && !String(patientId).startsWith('NID:') ? patients.find(x => x.id === patientId) : null;
+  const nid = String(nationalIdOverride || (String(patientId || '').startsWith('NID:') ? String(patientId).slice(4) : p?.nationalId || '')).trim();
+  const siblingPatients = (nid && nid !== '0000000000')
+    ? patients.filter(x => String(x.nationalId || '').trim() === nid)
+    : (p ? [p] : []);
+
+  const ownerIds = new Set();
+  if (patientId && !String(patientId).startsWith('NID:')) ownerIds.add(patientId);
+  siblingPatients.forEach(sp => ownerIds.add(sp.id));
+
+  const seenAtt = new Set();
+  const merged = [];
+  for (const pid of ownerIds) {
+    const owner = patients.find(x => x.id === pid);
+    const list = attachmentsByPatient[pid] || [];
+    for (const att of list) {
+      if (!att || seenAtt.has(att.id)) continue;
+      seenAtt.add(att.id);
+      merged.push({
+        ...att,
+        _approvalNumber: owner?.approvalNumber || '',
+        _dispensingDate: owner?.dispensingDate || '',
+        _patientName: owner?.patientName || '',
+        _nationalId: owner?.nationalId || nid
+      });
+    }
+  }
+  merged.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  return merged;
+}
+
+function openAttachmentsModal(patientId, labelOverride = '', opts = {}) {
+  const p = patientId && !String(patientId).startsWith('NID:') ? patients.find(x => x.id === patientId) : null;
+  const nid = String(opts.nationalId || (String(patientId || '').startsWith('NID:') ? String(patientId).slice(4) : p?.nationalId || '')).trim();
+  activeAttachPatientId = p ? p.id : patientId;
+  activeAttachNationalId = nid;
   activeAttachId = null;
-  const p = patients.find(x => x.id === patientId);
+
+  const list = getAttachmentsForPatientOrNid(activeAttachPatientId, nid);
+  const resolvedName = p?.patientName || list.find(x => x._patientName)?._patientName || '';
   document.getElementById('attachModalSubtitle').textContent =
-    labelOverride || (p ? `${p.patientName || p.nationalId} — ID: ${p.nationalId}` : t('attSub'));
+    labelOverride || (nid ? `${resolvedName ? resolvedName + ' — ' : ''}ID: ${nid} (${list.length})` : t('attSub'));
   document.getElementById('attachPreviewStage').innerHTML = `
     <div style="text-align:center; color:var(--text-muted); padding:24px;">
       <i class="fa-solid fa-photo-film fa-3x" style="color:var(--orange-500); margin-bottom:10px;"></i>
@@ -4702,15 +4922,56 @@ function openAttachmentsModal(patientId, labelOverride = '') {
     </div>`;
   document.getElementById('attachPreviewTitle').textContent = t('attSelectPreview');
   document.getElementById('attachDownloadLink').style.display = 'none';
+  const shareBtn = document.getElementById('attachShareFileBtn');
+  if (shareBtn) shareBtn.style.display = 'none';
+  const metaBar = document.getElementById('attachFileMetaBar');
+  if (metaBar) metaBar.style.display = 'none';
+
   renderAttachGallery();
   document.getElementById('attachmentsModal').classList.add('open');
 
-  const list = attachmentsByPatient[patientId] || [];
-  if (list.length > 0) {
-    previewAttachment(list[0].id);
+  const initialAtt = (opts.attId && list.find(x => x.id === opts.attId)) || list[0];
+  if (initialAtt) {
+    previewAttachment(initialAtt.id);
   } else {
     updateAttachNavControls();
   }
+
+  if (!window._isRestoringRoute) {
+    pushMirsRoute({
+      tab: getActiveTabName(),
+      modal: 'files',
+      pid: p ? p.id : '',
+      nid,
+      att: initialAtt ? initialAtt.id : ''
+    });
+  }
+}
+
+async function shareAttachmentsLink(singleFile = false) {
+  const nid = activeAttachNationalId || patients.find(x => x.id === activeAttachPatientId)?.nationalId || '';
+  const urlObj = new URL(window.location.origin + window.location.pathname);
+  urlObj.searchParams.set('tab', 'files');
+  if (nid) urlObj.searchParams.set('nid', nid);
+  else if (activeAttachPatientId) urlObj.searchParams.set('pid', activeAttachPatientId);
+  if (singleFile && activeAttachId) urlObj.searchParams.set('att', activeAttachId);
+
+  const shareUrl = urlObj.toString();
+  const title = 'MIRS — Patient Files';
+  const text = nid
+    ? (currentLang === 'ar' ? `ملفات ومرفقات العميل (هوية: ${nid})` : `MIRS Patient Files (ID: ${nid})`)
+    : 'MIRS Patient Files';
+
+  if (typeof copyTextToClipboard === 'function') {
+    copyTextToClipboard(shareUrl);
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text, url: shareUrl });
+      return;
+    } catch {}
+  }
+  showToast(currentLang === 'ar' ? '🔗 تم نسخ رابط الملفات للمشاركة!' : '🔗 Files share link copied!');
 }
 
 function handleAttachDrop(ev) {
@@ -4766,15 +5027,15 @@ async function uploadAttachmentFiles(fileList) {
   renderAttachGallery();
   updateFormAttachCount();
   renderPatients();
-  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const list = getAttachmentsForPatientOrNid(activeAttachPatientId, activeAttachNationalId);
   if (list.length > 0) previewAttachment(list[0].id);
   showToast('✅ Files uploaded & archived for 1 year');
 }
 
 function renderAttachGallery() {
   const grid = document.getElementById('attachGalleryGrid');
-  if (!grid || !activeAttachPatientId) return;
-  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  if (!grid || (!activeAttachPatientId && !activeAttachNationalId)) return;
+  const list = getAttachmentsForPatientOrNid(activeAttachPatientId, activeAttachNationalId);
   document.getElementById('attachCountBadge').textContent = list.length;
 
   if (list.length === 0) {
@@ -4785,6 +5046,8 @@ function renderAttachGallery() {
   grid.innerHTML = list.map(att => {
     const isPdf = (att.file_type || '').includes('pdf') || /\.pdf$/i.test(att.file_name);
     const isActive = att.id === activeAttachId ? 'active' : '';
+    const aprLabel = att._approvalNumber && att._approvalNumber !== 'IMPORTED' ? att._approvalNumber : '';
+    const dispLabel = att._dispensingDate || '';
     return `
       <div class="attach-item-card ${isActive}" onclick="previewAttachment('${att.id}')">
         <div class="attach-thumb">
@@ -4795,7 +5058,12 @@ function renderAttachGallery() {
         <div style="font-size:0.75rem; font-weight:700; color:var(--navy-900); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escapeAttr(att.file_name)}">
           ${escapeHtml(att.file_name)}
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center;">
+        ${(aprLabel || dispLabel) ? `
+          <div style="display:flex; flex-direction:column; gap:2px; margin-top:2px; font-size:0.65rem; font-weight:800;">
+            ${aprLabel ? `<span style="color:#1d4ed8; background:#eff6ff; padding:1px 5px; border-radius:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">📋 ${escapeHtml(aprLabel)}</span>` : ''}
+            ${dispLabel ? `<span style="color:#9a3412; background:#fff7ed; padding:1px 5px; border-radius:4px;">📅 ${escapeHtml(dispLabel)}</span>` : ''}
+          </div>` : ''}
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
           <small style="font-size:0.65rem; color:var(--text-muted);">${(att.created_at || '').slice(0, 10)}</small>
           <button type="button" class="btn btn-sm btn-danger" style="padding:2px 6px; font-size:0.7rem;" onclick="event.stopPropagation(); deleteAttachment('${att.id}')">✕</button>
         </div>
@@ -4804,7 +5072,7 @@ function renderAttachGallery() {
 }
 
 function updateAttachNavControls() {
-  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const list = getAttachmentsForPatientOrNid(activeAttachPatientId, activeAttachNationalId);
   const idx = list.findIndex(x => x.id === activeAttachId);
   const counter = document.getElementById('attachNavCounter');
   const prevBtn = document.getElementById('attachPrevBtn');
@@ -4815,7 +5083,7 @@ function updateAttachNavControls() {
 }
 
 function navigateAttachment(delta) {
-  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const list = getAttachmentsForPatientOrNid(activeAttachPatientId, activeAttachNationalId);
   if (list.length === 0) return;
   let idx = list.findIndex(x => x.id === activeAttachId);
   if (idx < 0) idx = 0;
@@ -4824,7 +5092,7 @@ function navigateAttachment(delta) {
 }
 
 function previewAttachment(attId) {
-  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const list = getAttachmentsForPatientOrNid(activeAttachPatientId, activeAttachNationalId);
   const att = list.find(x => x.id === attId);
   if (!att) return;
 
@@ -4834,6 +5102,32 @@ function previewAttachment(attId) {
   const dl = document.getElementById('attachDownloadLink');
   dl.href = att.public_url;
   dl.style.display = 'inline-flex';
+  const shareBtn = document.getElementById('attachShareFileBtn');
+  if (shareBtn) shareBtn.style.display = 'inline-flex';
+
+  const metaBar = document.getElementById('attachFileMetaBar');
+  if (metaBar) {
+    const parts = [];
+    if (att._nationalId) parts.push(`🪪 ${currentLang === 'ar' ? 'الهوية:' : 'ID:'} <span class="ltr-code">${escapeHtml(att._nationalId)}</span>`);
+    if (att._approvalNumber) parts.push(`📋 ${currentLang === 'ar' ? 'موافقة:' : 'Approval:'} <span class="ltr-code">${escapeHtml(att._approvalNumber)}</span>`);
+    if (att._dispensingDate) parts.push(`📅 ${currentLang === 'ar' ? 'تاريخ الصرف:' : 'Dispensed:'} <span class="ltr-code">${escapeHtml(att._dispensingDate)}</span>`);
+    if (parts.length) {
+      metaBar.innerHTML = parts.join(' &nbsp;|&nbsp; ');
+      metaBar.style.display = 'flex';
+    } else {
+      metaBar.style.display = 'none';
+    }
+  }
+
+  if (!window._isRestoringRoute && document.getElementById('attachmentsModal')?.classList.contains('open')) {
+    pushMirsRoute({
+      tab: getActiveTabName(),
+      modal: 'files',
+      pid: activeAttachPatientId && !String(activeAttachPatientId).startsWith('NID:') ? activeAttachPatientId : '',
+      nid: activeAttachNationalId,
+      att: attId
+    }, true);
+  }
 
   const stage = document.getElementById('attachPreviewStage');
   const isPdf = (att.file_type || '').includes('pdf') || /\.pdf$/i.test(att.file_name);
@@ -4877,13 +5171,14 @@ function handleAttachPreviewWheel(e) {
 async function deleteAttachment(attId) {
   const ok = await showCssArtConfirm('Delete Attachment', 'تأكيد حذف هذا المرفق نهائياً؟\nConfirm delete this attachment?');
   if (!ok) return;
-  const list = attachmentsByPatient[activeAttachPatientId] || [];
+  const list = getAttachmentsForPatientOrNid(activeAttachPatientId, activeAttachNationalId);
   const att = list.find(x => x.id === attId);
   if (att && supabaseClient) {
     if (att.storage_path) await supabaseClient.storage.from('mirs_attachments').remove([att.storage_path]);
     await supabaseClient.from('mirs_attachments').delete().eq('id', attId);
   }
-  attachmentsByPatient[activeAttachPatientId] = list.filter(x => x.id !== attId);
+  const ownerPid = att?.patient_id || activeAttachPatientId;
+  attachmentsByPatient[ownerPid] = (attachmentsByPatient[ownerPid] || []).filter(x => x.id !== attId);
   renderAttachGallery();
   updateFormAttachCount();
   renderPatients();
@@ -5216,6 +5511,9 @@ function openDrugsManager(type, patientId = null) {
   document.getElementById('dmSearchResults').innerHTML = '';
   renderDmAttachedList();
   document.getElementById('drugsManagerModal').classList.add('open');
+  if (!window._isRestoringRoute && type === 'patient' && patientId) {
+    pushMirsRoute({ tab: getActiveTabName(), modal: 'drugs', pid: patientId });
+  }
 }
 
 function getDmDrugsArray() {

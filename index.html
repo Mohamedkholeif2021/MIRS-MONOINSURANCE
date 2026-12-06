@@ -4,8 +4,24 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MIRS — MonoInsurance Refill System</title>
-  <meta name="description" content="MIRS - MonoInsurance Refill System: Insurance Refill Tracking, Dispensing Queue, and Grouped QR/DataMatrix Scanner" />
+  <meta name="description" content="MIRS - MonoInsurance Refill System: Insurance Refill Tracking, Dispensing Queue, Patient Files & Grouped QR Scanner" />
   <meta name="theme-color" content="#0f294a" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="MIRS Insurance" />
+  <meta property="og:title" content="MIRS — MonoInsurance Refill System" />
+  <meta property="og:description" content="Insurance Refill Tracking, Dispensing Queue, Patient Files Archive & Grouped QR Scanner" />
+  <meta property="og:url" content="https://monomirs.vercel.app/" />
+  <meta property="og:image" content="https://monomirs.vercel.app/og-logo.png" />
+  <meta property="og:image:secure_url" content="https://monomirs.vercel.app/og-logo.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="MIRS MonoInsurance Refill System Logo" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="MIRS — MonoInsurance Refill System" />
+  <meta name="twitter:description" content="Insurance Refill Tracking, Patient Files Archive & Grouped QR Scanner" />
+  <meta name="twitter:image" content="https://monomirs.vercel.app/og-logo.png" />
+  <link rel="apple-touch-icon" href="og-logo.png" />
   <link rel="manifest" href="manifest.json" />
   <link id="dynamicFavicon" rel="icon" href="logo.svg" type="image/svg+xml" />
 
@@ -1080,7 +1096,12 @@
             <div id="attachModalSubtitle" style="font-size:0.75rem; color:#cbd5e1;" data-i18n="attSub">Images &amp; PDF Documents</div>
           </div>
         </div>
-        <button type="button" class="btn btn-sm btn-danger" onclick="closeModal('attachmentsModal')">✕ <span data-i18n="btnClose">Close</span></button>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm btn-orange" onclick="shareAttachmentsLink(false)" title="Share Patient Files Link">
+            <i class="fa-solid fa-share-nodes"></i> <span data-i18n="btnShareFiles">مشاركة رابط الملفات</span>
+          </button>
+          <button type="button" class="btn btn-sm btn-danger" onclick="closeModal('attachmentsModal')">✕ <span data-i18n="btnClose">Close</span></button>
+        </div>
       </div>
 
       <div class="attach-body">
@@ -1123,8 +1144,12 @@
               <a id="attachDownloadLink" href="#" target="_blank" download class="btn btn-sm btn-emerald" style="display:none;">
                 <i class="fa-solid fa-download"></i>
               </a>
+              <button type="button" id="attachShareFileBtn" class="btn btn-sm btn-orange" style="display:none;" onclick="shareAttachmentsLink(true)" title="Share Direct File Link">
+                <i class="fa-solid fa-share-nodes"></i>
+              </button>
             </div>
           </div>
+          <div id="attachFileMetaBar" style="display:none; align-items:center; gap:8px; flex-wrap:wrap; padding:6px 10px; border-radius:8px; background:#eff6ff; border:1px solid #bfdbfe; font-size:0.78rem; font-weight:800; color:#1e3a8a;"></div>
           <div class="attach-preview-stage" id="attachPreviewStage" onwheel="handleAttachPreviewWheel(event)">
             <div style="text-align:center; color:var(--text-muted); padding:24px;">
               <i class="fa-solid fa-photo-film fa-3x" style="color:var(--orange-500); margin-bottom:10px;"></i>
