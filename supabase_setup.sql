@@ -151,3 +151,8 @@ ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_network TEXT DE
 ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_deductible TEXT DEFAULT '';
 ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_max_limit TEXT DEFAULT '';
 ALTER TABLE public.mirs_patients ADD COLUMN IF NOT EXISTS policy_upload_date TEXT DEFAULT '';
+
+
+-- 9. Migration: Per-Pharmacy Acute Blocker Codes & Auto-Skip Setting
+ALTER TABLE public.mirs_pharmacies ADD COLUMN IF NOT EXISTS acute_blocked_codes JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.mirs_pharmacies ADD COLUMN IF NOT EXISTS acute_auto_skip BOOLEAN DEFAULT false;

@@ -928,12 +928,21 @@ function handleLogout() {
 async function loadFromSupabase() {
   if (!supabaseClient || !currentUser) return;
   const oneYearAgo = new Date(Date.now() - 365 * 86400000).toISOString();
-  const [{ data: pData, error: pErr }, { data: hData }, { data: qData }, { data: aData }] = await Promise.all([
+  const [{ data: pData, error: pErr }, { data: hData }, { data: qData }, { data: aData }, { data: phData }] = await Promise.all([
     supabaseClient.from('mirs_patients').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }),
     supabaseClient.from('mirs_queue_history').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false }).limit(2000),
     supabaseClient.from('mirs_qr_sessions').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }).limit(1000),
-    supabaseClient.from('mirs_attachments').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false })
+    supabaseClient.from('mirs_attachments').select('*').eq('pharmacy_id', currentUser.id).gte('created_at', oneYearAgo).order('created_at', { ascending: false }),
+    supabaseClient.from('mirs_pharmacies').select('acute_blocked_codes, acute_auto_skip').eq('id', currentUser.id).maybeSingle()
   ]);
+  if (phData) {
+    if (Array.isArray(phData.acute_blocked_codes)) {
+      localStorage.setItem(getAcuteCodesStorageKey(), JSON.stringify(phData.acute_blocked_codes));
+    }
+    if (typeof phData.acute_auto_skip === 'boolean') {
+      localStorage.setItem(getAcuteAutoSkipStorageKey(), phData.acute_auto_skip ? 'true' : 'false');
+    }
+  }
   if (pErr) {
     showToast(`⚠️ Sync Error: ${pErr.message}`);
   }
@@ -2028,27 +2037,12 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             </div>
           </div>
           <div class="card-note-row" style="display:flex; gap:5px; align-items:center;">
-            <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:7px 10px; font-size:0.82rem; font-weight:700; background:#ffffff; border:1.5px solid #f59e0b; width:100%;"
+            <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:7px 10px; font-size:0.82rem; font-weight:700; background:#ffffff; border:1.5px solid #f59e0b; flex:1;"
                    placeholder="📝 ${t('phNotes')}" value="${escapeAttr(p.generalNote || '')}"
                    oninput="markCardDirty('${p.id}')" />
+            <button type="button" class="btn btn-sm btn-outline" onclick="clearCardNote('${p.id}')" title="${currentLang === 'ar' ? 'مسح الملاحظة' : 'Clear Note'}" style="padding:6px 9px; color:#dc2626; border-color:#fca5a5; flex-shrink:0;">✕</button>
           </div>
         </div>
-
-        ${(p.drugsList?.length) ? `
-        <div style="display:flex; flex-wrap:wrap; gap:5px; align-items:center;">
-          ${p.drugsList.map(d => {
-            const c = String(d.code || '').trim();
-            const isAc = c && typeof isAcuteDrugCode === 'function' && isAcuteDrugCode(c);
-            return `
-              <button type="button" onclick="${c ? `toggleDrugAcuteCode('${escapeAttr(c)}')` : ''}"
-                      title="${c ? (currentLang === 'ar' ? 'اضغط لتحديد/إلغاء كـ Acute' : 'Click to toggle Acute') : ''}"
-                      style="display:inline-flex; align-items:center; gap:5px; padding:3px 8px; border-radius:99px; font-size:0.72rem; font-weight:800; cursor:${c ? 'pointer' : 'default'}; border:1.5px solid ${isAc ? '#ef4444' : '#cbd5e1'}; background:${isAc ? '#fee2e2' : '#f8fafc'}; color:${isAc ? '#b91c1c' : '#334155'};">
-                <span>${isAc ? '🚫' : '💊'}</span>
-                <span style="max-width:160px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(d.name || c)}</span>
-                ${c ? `<span style="opacity:0.75; font-size:0.66rem;">[${isAc ? 'Acute ✓' : '+Acute'}]</span>` : ''}
-              </button>`;
-          }).join('')}
-        </div>` : ''}
 
         <!-- Always-Visible CSS Art Confirm Bar (Prominent for Imported & Edited Cards) -->
         <div class="card-confirm-bar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:6px 10px;">
@@ -2133,8 +2127,19 @@ async function appendCardNotePreset(patientId, presetText) {
   if (el) el.value = nextVal;
   if (p) {
     p.generalNote = nextVal;
-    await persistPatient(p);
     showToast(`📝 ${presetText}`);
+    persistPatient(p).catch(err => console.error('Note sync error:', err));
+  }
+}
+
+function clearCardNote(patientId) {
+  const el = document.getElementById(`card-note-${patientId}`);
+  const p = patients.find(x => x.id === patientId);
+  if (el) el.value = '';
+  if (p) {
+    p.generalNote = '';
+    showToast(currentLang === 'ar' ? '🗑️ تم مسح الملاحظة' : '🗑️ Note cleared');
+    persistPatient(p).catch(err => console.error('Clear note sync error:', err));
   }
 }
 
@@ -3245,7 +3250,7 @@ function buildImportRecords(rawRows) {
           _cycles: smart.cycles,
           _diffDays: smart.diffDays,
           _inWindow: smart.inWindow,
-          generalNote: [loc ? `Branch: ${loc}` : '', staff ? `Staff: ${staff}` : ''].filter(Boolean).join(' | '),
+          generalNote: '',
           drugsList: []
         });
       }
@@ -5253,9 +5258,17 @@ function resolveProductMeta(code) {
 const MIRS_ACUTE_CODES_KEY = 'mirs_acute_blocked_codes';
 const MIRS_ACUTE_AUTOSKIP_KEY = 'mirs_acute_autoskip_import';
 
+function getAcuteCodesStorageKey() {
+  return `mirs_acute_blocked_codes_${currentUser?.id || 'local'}`;
+}
+
+function getAcuteAutoSkipStorageKey() {
+  return `mirs_acute_autoskip_import_${currentUser?.id || 'local'}`;
+}
+
 function getAcuteBlockedCodes() {
   try {
-    const raw = localStorage.getItem(MIRS_ACUTE_CODES_KEY);
+    const raw = localStorage.getItem(getAcuteCodesStorageKey()) || localStorage.getItem(MIRS_ACUTE_CODES_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.map(x => String(x).trim()).filter(Boolean) : [];
   } catch {
@@ -5263,9 +5276,24 @@ function getAcuteBlockedCodes() {
   }
 }
 
+function syncAcuteSettingsToSupabase(codes, autoSkip) {
+  if (!supabaseClient || !currentUser?.id) return;
+  supabaseClient
+    .from('mirs_pharmacies')
+    .update({
+      acute_blocked_codes: codes,
+      acute_auto_skip: !!autoSkip
+    })
+    .eq('id', currentUser.id)
+    .then(({ error }) => {
+      if (error) console.warn('Acute Supabase sync note:', error.message);
+    });
+}
+
 function saveAcuteBlockedCodes(codes) {
   const unique = Array.from(new Set(codes.map(c => String(c).trim()).filter(Boolean)));
-  localStorage.setItem(MIRS_ACUTE_CODES_KEY, JSON.stringify(unique));
+  localStorage.setItem(getAcuteCodesStorageKey(), JSON.stringify(unique));
+  syncAcuteSettingsToSupabase(unique, isAcuteAutoSkipEnabled());
   return unique;
 }
 
@@ -5276,11 +5304,12 @@ function isAcuteDrugCode(code) {
 }
 
 function isAcuteAutoSkipEnabled() {
-  return localStorage.getItem(MIRS_ACUTE_AUTOSKIP_KEY) === 'true';
+  return (localStorage.getItem(getAcuteAutoSkipStorageKey()) ?? localStorage.getItem(MIRS_ACUTE_AUTOSKIP_KEY)) === 'true';
 }
 
 function toggleAcuteAutoSkip(checked) {
-  localStorage.setItem(MIRS_ACUTE_AUTOSKIP_KEY, checked ? 'true' : 'false');
+  localStorage.setItem(getAcuteAutoSkipStorageKey(), checked ? 'true' : 'false');
+  syncAcuteSettingsToSupabase(getAcuteBlockedCodes(), checked);
   showToast(checked ? '🚫 Auto-skip 100% Acute invoices enabled' : 'ℹ️ Auto-skip disabled');
 }
 
