@@ -2265,28 +2265,32 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
 
         <div class="card-actions-bar">
           <div class="card-actions-group">
-            <button class="btn btn-sm btn-orange" onclick="addToQueue('${p.id}')">
+            <button class="card-action-tile btn-card-queue" onclick="addToQueue('${p.id}')" title="${t('btnQueue')}">
               <i class="fa-solid fa-people-line"></i> ${t('btnQueue')}
             </button>
-            <button class="btn btn-sm btn-primary" onclick="openDrugsManager('patient', '${p.id}')" title="${t('dmTitle')}">
-              💊 ${t('btnDrugs')} (${(p.drugsList || []).length})
+            <button class="card-action-tile btn-card-drugs" onclick="openDrugsManager('patient', '${p.id}')" title="${t('dmTitle')}">
+              <i class="fa-solid fa-pills"></i> ${t('btnDrugs')} (${(p.drugsList || []).length})
             </button>
-            <button class="btn btn-sm btn-primary" onclick="openScannerForTarget('patient', '${p.id}')">
+            <button class="card-action-tile btn-card-qr" onclick="openScannerForTarget('patient', '${p.id}')" title="${t('btnQR')}">
               <i class="fa-solid fa-qrcode"></i> ${t('btnQR')}
             </button>
-            <button class="btn btn-sm btn-outline" onclick="openAttachmentsModal('${p.id}')" title="${t('attHeader')}">
-              📎 ${t('btnFiles')} (${getAttachmentsForPatientOrNid(p.id, p.nationalId).length})
+            <button class="card-action-tile btn-card-files" onclick="openAttachmentsModal('${p.id}')" title="${t('attHeader')}">
+              <i class="fa-solid fa-paperclip"></i> ${t('btnFiles')} (${getAttachmentsForPatientOrNid(p.id, p.nationalId).length})
             </button>
           </div>
           <div class="card-actions-group">
-            <button class="btn btn-sm btn-outline" onclick="toggleCardInlineEdit('${p.id}')">✏️ ${t('btnEdit')}</button>
-            <button class="btn btn-sm btn-emerald" onclick="shareWhatsApp('${p.id}')" title="WhatsApp">
+            <button class="card-action-tile btn-card-edit" onclick="toggleCardInlineEdit('${p.id}')" title="${t('btnEdit')}">
+              <i class="fa-solid fa-pen-to-square"></i> ${t('btnEdit')}
+            </button>
+            <button class="card-action-tile btn-card-wa" onclick="shareWhatsApp('${p.id}')" title="WhatsApp">
               <i class="fa-brands fa-whatsapp"></i>
             </button>
-            <button class="btn btn-sm btn-outline" onclick="toggleBlockPatient('${p.id}')">
-              ${p.isBlocked ? t('btnUnblock') : t('btnBlock')}
+            <button class="card-action-tile ${p.isBlocked ? 'btn-card-unblock' : 'btn-card-block'}" onclick="toggleBlockPatient('${p.id}')" title="${p.isBlocked ? t('btnUnblock') : t('btnBlock')}">
+              <i class="fa-solid ${p.isBlocked ? 'fa-unlock' : 'fa-ban'}"></i> ${p.isBlocked ? t('btnUnblock') : t('btnBlock')}
             </button>
-            <button class="btn btn-sm btn-danger" onclick="deletePatient('${p.id}')" title="${t('btnDelete')}">✕</button>
+            <button class="card-action-tile btn-card-del" onclick="deletePatient('${p.id}')" title="${t('btnDelete')}">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
           </div>
         </div>
         </div>
