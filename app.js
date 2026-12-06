@@ -618,6 +618,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setTodayDate('dispensingDate', true);
   await initScannerDatabases();
   await checkAuthSession();
+  initUniversalDateTodayButtons();
 });
 
 function startAnimatedFavicon() {
@@ -1976,12 +1977,10 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               <span>📅 <strong>${t('lblDispShort')}</strong></span>
               <input type="date" id="card-disp-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.dispensingDate || ''}" onchange="recalcCardFromDisp('${p.id}')" />
-              <button type="button" class="btn btn-sm btn-outline" style="padding:2px 7px; font-size:0.72rem; font-weight:900; min-width:26px;" onclick="setCardDateToday('${p.id}', 'disp')" title="Today">T</button>
             </div>
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               <span>🔄 <strong>${t('lblRefillShort')}</strong></span>
               <input type="date" id="card-refill-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.nextRefillDate || ''}" onchange="markCardDirty('${p.id}')" />
-              <button type="button" class="btn btn-sm btn-outline" style="padding:2px 7px; font-size:0.72rem; font-weight:900; min-width:26px;" onclick="setCardDateToday('${p.id}', 'refill')" title="Today">T</button>
               <input type="hidden" id="card-dur-${p.id}" value="${p.refillPeriod || 28}" />
             </div>
           </div>
@@ -2257,6 +2256,64 @@ function markCardDirty(id) {
   if (rev) rev.style.display = 'inline-flex';
   const btn = document.getElementById(`card-confirm-btn-${id}`);
   if (btn) btn.classList.add('pulse-imported');
+}
+
+function enhanceDateInputsWithTodayButton(root = document) {
+  if (!root || !root.querySelectorAll) return;
+  const inputs = root.querySelectorAll('input[type="date"]');
+  inputs.forEach(input => {
+    if (input.dataset.hasTodayBtn === '1') return;
+    if (input.parentElement?.classList?.contains('date-with-today-wrap')) {
+      input.dataset.hasTodayBtn = '1';
+      return;
+    }
+    input.dataset.hasTodayBtn = '1';
+
+    const wrap = document.createElement('div');
+    wrap.className = 'date-with-today-wrap';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-today-t';
+    btn.textContent = 'T';
+    btn.title = currentLang === 'ar' ? 'تاريخ اليوم' : 'Today';
+    btn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const todayStr = typeof formatLocalYMD === 'function'
+        ? formatLocalYMD(new Date())
+        : new Date().toISOString().split('T')[0];
+      input.value = todayStr;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    const parent = input.parentNode;
+    if (!parent) return;
+    parent.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    wrap.appendChild(btn);
+  });
+}
+
+function initUniversalDateTodayButtons() {
+  enhanceDateInputsWithTodayButton(document);
+  if (window._mirsDateTodayObserver || !document.body) return;
+  const obs = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const node of m.addedNodes) {
+        if (node.nodeType === 1) {
+          if (node.matches && node.matches('input[type="date"]')) {
+            enhanceDateInputsWithTodayButton(node.parentElement || document);
+          } else if (node.querySelector && node.querySelector('input[type="date"]')) {
+            enhanceDateInputsWithTodayButton(node);
+          }
+        }
+      }
+    }
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+  window._mirsDateTodayObserver = obs;
 }
 
 function setCardDateToday(id, field) {
