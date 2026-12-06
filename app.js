@@ -4371,17 +4371,21 @@ function openHistoryDrugsModal(cacheKey) {
   if (!entry) return;
   document.getElementById('hdModalTitle').textContent = entry.title || t('dmTitle');
   const body = document.getElementById('hdModalBody');
-  body.innerHTML = entry.drugs.map(d => `
+  body.innerHTML = entry.drugs.map((d, idx) => {
+    const meta = typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code, d.name) : {};
+    const imgUrl = typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(d.imageUrl || meta.imageUrl || '') : (d.imageUrl || meta.imageUrl || '');
+    const activeIng = d.activeIngredient || meta.activeIngredient || '';
+    return `
     <div style="background:var(--bg-page); border:1.5px solid var(--border); border-radius:10px; padding:10px;">
       <div style="display:flex; gap:12px; align-items:center; margin-bottom:8px;">
-        <div class="product-thumb-box large" style="width:60px; height:60px;" ${d.imageUrl ? `onclick="openImageLightbox('${escapeAttr(d.imageUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
-          ${d.imageUrl
-            ? `<img src="${escapeAttr(d.imageUrl)}" alt="${escapeAttr(d.name)}" onerror="this.outerHTML='<i class=\\'fa-solid fa-pills fa-lg\\' style=\\'color:var(--navy-900);\\'></i>'" />`
+        <div class="product-thumb-box large" style="width:60px; height:60px;" ${imgUrl ? `onclick="openImageLightbox(this.querySelector('img')?.currentSrc || this.querySelector('img')?.src || '${escapeAttr(imgUrl)}', '${escapeAttr(d.name)}')" title="${t('lblClickToZoom')}"` : ''}>
+          ${imgUrl
+            ? `<img src="${escapeAttr(imgUrl)}" loading="lazy" alt="${escapeAttr(d.name)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(d.code || '')}', '${escapeAttr(d.name || '')}', ${idx})" />`
             : `<i class="fa-solid fa-pills fa-lg" style="color:var(--navy-900);"></i>`}
         </div>
         <div style="flex:1;">
           <div style="font-weight:800; color:var(--navy-900);">${escapeHtml(d.name)}</div>
-          ${d.activeIngredient ? `<div style="font-size:0.78rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(d.activeIngredient)}</div>` : ''}
+          ${activeIng ? `<div style="font-size:0.78rem; color:var(--orange-600); font-weight:700;">🧪 ${escapeHtml(activeIng)}</div>` : ''}
           <div style="font-size:0.74rem; color:var(--text-muted);">${currentLang === 'ar' ? 'الكمية:' : 'Qty:'} <strong>${Number(d.qty) || (d.qrs?.length || 1)}</strong></div>
         </div>
         <span class="badge badge-orange">${(d.qrs || []).length} QR</span>
@@ -4392,7 +4396,7 @@ function openHistoryDrugsModal(cacheKey) {
             <div class="qr-line-row" style="background:#fff;">
               <div class="qr-line-raw compact" title="${escapeAttr(qr.raw)}">${escapeHtml(qr.raw)}</div>
               <div style="display:flex; gap:4px;">
-                <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(qr.raw)}', '${escapeAttr(d.name)}', '${escapeAttr(d.activeIngredient || '')}')">
+                <button class="btn btn-sm btn-orange" onclick="showProductQrModal('${escapeAttr(qr.raw)}', '${escapeAttr(d.name)}', '${escapeAttr(activeIng)}')">
                   <i class="fa-solid fa-qrcode"></i> QR
                 </button>
                 <button class="btn btn-sm btn-primary" onclick="copyTextToClipboard('${escapeAttr(qr.raw)}')">
@@ -4401,7 +4405,8 @@ function openHistoryDrugsModal(cacheKey) {
               </div>
             </div>`).join('')}
         </div>` : ''}
-    </div>`).join('');
+    </div>`;
+  }).join('');
   document.getElementById('historyDrugsModal').classList.add('open');
 }
 
@@ -5226,21 +5231,24 @@ function saveProductImgCache() {
   } catch (_) {}
 }
 
-function resolveProductMeta(code) {
+function resolveProductMeta(code, fallbackName = '') {
   const c = String(code || '').trim();
-  if (!c) return {};
   const cache = getProductImgCache();
-  if (cache[c] && cache[c].imageUrl) {
+  if (c && cache[c] && cache[c].imageUrl) {
     const fixed = formatAlDawaaMediaUrl(cache[c].imageUrl);
     if (fixed) return { ...cache[c], imageUrl: fixed };
   }
 
   let prod = null;
-  if (window.masterProductsMap && typeof window.masterProductsMap.get === 'function') {
+  if (c && window.masterProductsMap && typeof window.masterProductsMap.get === 'function') {
     prod = window.masterProductsMap.get(c) || window.masterProductsMap.get(c.replace(/^0+/, ''));
   }
-  if (!prod && Array.isArray(window.productsDB)) {
+  if (!prod && c && Array.isArray(window.productsDB)) {
     prod = window.productsDB.find(p => String(p.Code || '').trim() === c);
+  }
+  if (!prod && fallbackName && Array.isArray(window.productsDB)) {
+    const norm = String(fallbackName).toLowerCase().replace(/\s+/g, '');
+    prod = window.productsDB.find(p => p.Name && p.Name.toLowerCase().replace(/\s+/g, '') === norm);
   }
 
   if (prod && (prod.imageUrl || prod.ActiveIngredient || prod.Name || prod.NameAr)) {

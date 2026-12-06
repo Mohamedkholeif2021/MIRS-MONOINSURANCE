@@ -64,24 +64,27 @@ async function initScannerDatabases() {
   }));
   buildMasterBarcodeIndex();
 
-  // Load Master 1, 2, 3 in background for GTIN + Active Ingredient + Images
-  const [m1, m2, m3] = await Promise.all([safeFetchJson(url1), safeFetchJson(url2), safeFetchJson(url3)]);
-  const combined = [...m1, ...m2, ...m3];
-
-  if (combined.length > 0) {
-    window.productsDB = combined.map(p => ({
-      Code: String(p?.Code ?? p?.code ?? '').trim(),
-      GTIN: p?.GTIN ?? p?.gtin ?? p?.Gtin ?? '',
-      Barcode: p?.Barcode ?? p?.barcode ?? '',
-      Name: p?.['Item Description English'] || p?.['Item Description'] || p?.item_description || p?.['أسم المنتج'] || '',
-      NameAr: p?.['أسم المنتج'] || '',
-      ActiveIngredient: p?.['Active Ingredient'] || p?.active_ingredient || p?.['المادة الفعالة'] || '',
-      Brand: p?.Brand || p?.brand || '',
-      imageUrl: (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(p?.itemurl || p?.ItemURL || p?.image_url || '') : (p?.itemurl || p?.ItemURL || p?.image_url || ''))
-    })).filter(p => p.Code || p.Name);
-    buildMasterBarcodeIndex();
-  }
-  console.log(`✅ MIRS Scanner DB Ready: ${window.productsDB.length} products indexed.`);
+  // Load Master 1, 2, 3 in background (non-blocking) for GTIN + Active Ingredient + Images
+  Promise.allSettled([safeFetchJson(url1), safeFetchJson(url2), safeFetchJson(url3)]).then((results) => {
+    const combined = results.flatMap(r => (r.status === 'fulfilled' && Array.isArray(r.value)) ? r.value : []);
+    if (combined.length > 0) {
+      window.productsDB = combined.map(p => ({
+        Code: String(p?.Code ?? p?.code ?? '').trim(),
+        GTIN: p?.GTIN ?? p?.gtin ?? p?.Gtin ?? '',
+        Barcode: p?.Barcode ?? p?.barcode ?? '',
+        Name: String(p?.['Item Description English'] || p?.['Item Description'] || p?.item_description || p?.['أسم المنتج'] || ''),
+        NameAr: String(p?.['أسم المنتج'] || ''),
+        ActiveIngredient: String(p?.['Active Ingredient'] || p?.active_ingredient || p?.['المادة الفعالة'] || ''),
+        Brand: String(p?.Brand || p?.brand || ''),
+        imageUrl: (typeof formatAlDawaaMediaUrl === 'function' ? formatAlDawaaMediaUrl(p?.itemurl || p?.ItemURL || p?.image_url || '') : String(p?.itemurl || p?.ItemURL || p?.image_url || ''))
+      })).filter(p => p.Code || p.Name);
+      buildMasterBarcodeIndex();
+      if (typeof refreshAllViews === 'function') refreshAllViews();
+      if (typeof renderScannedGroups === 'function' && window.scannerSession?.groups?.length) renderScannedGroups();
+      if (window.scannerInputMode === 'search') handleScannerManualInput();
+      console.log(`✅ MIRS Scanner Master DB Ready: ${window.productsDB.length} products indexed.`);
+    }
+  });
 }
 
 function buildMasterBarcodeIndex() {
@@ -811,22 +814,30 @@ function toggleScannerSearchMode() {
 
 function handleScannerManualInput() {
   if (window.scannerInputMode !== 'search') return;
-  const q = (document.getElementById('scannerManualCode').value || '').trim().toLowerCase();
+  const q = (document.getElementById('scannerManualCode')?.value || '').trim().toLowerCase();
   const box = document.getElementById('scannerSearchSuggestions');
+  if (!box) return;
   if (q.length < 2) { box.innerHTML = ''; return; }
 
+  const qCompact = q.replace(/\s+/g, '');
+  const tokens = q.split(/\s+/).filter(Boolean);
+
+  const matchProduct = (name, nameAr, active, code) => {
+    const hay = `${name} ${nameAr} ${active} ${code}`.toLowerCase();
+    if (hay.includes(q)) return true;
+    if (tokens.length > 1 && tokens.every(tk => hay.includes(tk))) return true;
+    if (qCompact.length >= 3 && hay.replace(/\s+/g, '').includes(qCompact)) return true;
+    return false;
+  };
+
   let matches = (window.productsDB || []).filter(p =>
-    (p.Name && p.Name.toLowerCase().includes(q)) ||
-    (p.NameAr && p.NameAr.toLowerCase().includes(q)) ||
-    (p.ActiveIngredient && p.ActiveIngredient.toLowerCase().includes(q)) ||
-    (p.Code && p.Code.toLowerCase().includes(q))
-  ).slice(0, 12);
+    matchProduct(p.Name || '', p.NameAr || '', p.ActiveIngredient || '', p.Code || '')
+  ).slice(0, 15);
 
   if (matches.length === 0 && Array.isArray(window.DRUGS_DB)) {
     matches = window.DRUGS_DB.filter(d =>
-      (d['Item Name'] && d['Item Name'].toLowerCase().includes(q)) ||
-      (d.Code && String(d.Code).includes(q))
-    ).slice(0, 12).map(d => ({
+      matchProduct(d['Item Name'] || '', '', '', String(d.Code || ''))
+    ).slice(0, 15).map(d => ({
       Code: String(d.Code || ''),
       Name: d['Item Name'] || '',
       ActiveIngredient: '',
@@ -870,6 +881,10 @@ function processManualScannerCode() {
   const inp = document.getElementById('scannerManualCode');
   const val = (inp.value || '').trim();
   if (!val) return;
+  if (window.scannerInputMode === 'search') {
+    handleScannerManualInput();
+    return;
+  }
   processScannedCode(val);
   inp.value = '';
 }

@@ -927,7 +927,7 @@
           </div>
 
           <div class="input-with-btn">
-            <input type="text" id="scannerManualCode" class="form-input ltr-code" placeholder="Scan or type QR / GTIN / Code..." data-i18n-placeholder="phManualQr" oninput="handleScannerManualInput(event)" onkeydown="handleScannerManualInputKey(event)" />
+            <input type="text" id="scannerManualCode" class="form-input ltr-code" autocomplete="off" placeholder="Scan or type QR / GTIN / Code..." data-i18n-placeholder="phManualQr" oninput="handleScannerManualInput(event)" onkeyup="handleScannerManualInput(event)" onchange="handleScannerManualInput(event)" onkeydown="handleScannerManualInputKey(event)" />
             <button type="button" class="btn btn-primary" onclick="processManualScannerCode()" data-i18n="scannerManualAddBtn">Add</button>
           </div>
           <div id="scannerSearchSuggestions" style="max-height:180px; overflow-y:auto;"></div>
