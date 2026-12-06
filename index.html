@@ -97,9 +97,6 @@
         <button class="btn btn-sm btn-outline" style="background: rgba(255,255,255,0.14); color:#fff; border-color:rgba(255,255,255,0.28);" onclick="toggleLanguage()" id="langToggleBtn">
           🌐 العربية
         </button>
-        <button class="btn btn-sm btn-outline" style="background: rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.25);" onclick="requestNotificationPermission()" title="Notifications">
-          <i class="fa-solid fa-bell"></i>
-        </button>
         <button class="btn btn-sm btn-danger" onclick="handleLogout()" title="Logout">
           <i class="fa-solid fa-right-from-bracket"></i> <span data-i18n="logout">Logout</span>
         </button>
@@ -211,7 +208,6 @@
           <button class="filter-chip" data-filter="policy_expiring" onclick="setFilter('policy_expiring')" data-i18n="filterPolExpSoon">⏳ Policy Expiring</button>
           <button class="filter-chip" data-filter="policy_expired" onclick="setFilter('policy_expired')" data-i18n="filterPolExpired">🚫 Policy Expired</button>
           <button class="filter-chip" data-filter="imported" onclick="setFilter('imported')" data-i18n="filterImported">📥 Imported</button>
-          <button class="filter-chip" data-filter="alarm" onclick="setFilter('alarm')" data-i18n="filterAlarm">⏰ Alarm</button>
           <button class="filter-chip" data-filter="blocked" onclick="setFilter('blocked')" data-i18n="filterBlocked">⛔ Blocked</button>
         </div>
 
@@ -282,7 +278,7 @@
                 <input type="text" id="nationalId" class="form-input ltr-code" required maxlength="15" placeholder="10xxxxxxxx" data-i18n-placeholder="phNationalId" />
               </div>
               <div class="form-group">
-                <label class="form-label" data-i18n="lblPolicyNumber">Policy Number *</label>
+                <label class="form-label" data-i18n="lblPolicyNumber">Policy Number (Optional)</label>
                 <input type="text" id="policyNumber" class="form-input ltr-code" placeholder="e.g. POL-2026-88412" data-i18n-placeholder="phPolicyNum" />
               </div>
               <div class="form-group">
@@ -395,22 +391,18 @@
           <!-- Dates & Refill Duration (28 days/month, Max 3 Months = 84 days) -->
           <div class="form-grid" style="margin-bottom: 16px;">
             <div class="form-group">
-              <label class="form-label">
-                <span data-i18n="lblDispensingDate">Dispensing Date</span>
-                <button type="button" class="btn btn-sm btn-outline" style="padding:2px 8px;" onclick="setTodayDate('dispensingDate', true)" data-i18n="btnToday">Today</button>
-              </label>
-              <input type="date" id="dispensingDate" class="form-input" onchange="calculateNextRefill()" required />
+              <label class="form-label" data-i18n="lblDispensingDate">Dispensing Date</label>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <input type="date" id="dispensingDate" class="form-input" style="flex:1;" onchange="calculateNextRefill()" required />
+                <button type="button" class="btn btn-sm btn-outline" style="padding:6px 11px; font-weight:900; min-width:34px;" onclick="setTodayDate('dispensingDate', true)" title="Today">T</button>
+              </div>
             </div>
             <div class="form-group">
-              <label class="form-label">
-                <span data-i18n="lblNextRefill">Next Refill Date (Auto)</span>
-                <button type="button" class="btn btn-sm btn-outline" style="padding:2px 8px;" onclick="setTodayDate('nextRefillDate', false)" data-i18n="btnToday">Today</button>
-              </label>
-              <input type="date" id="nextRefillDate" class="form-input" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label" data-i18n="lblAlarm">Reminder Alarm (Optional)</label>
-              <input type="datetime-local" id="sensorReminder" class="form-input" />
+              <label class="form-label" data-i18n="lblNextRefill">Next Refill Date (Auto)</label>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <input type="date" id="nextRefillDate" class="form-input" style="flex:1;" required />
+                <button type="button" class="btn btn-sm btn-outline" style="padding:6px 11px; font-weight:900; min-width:34px;" onclick="setTodayDate('nextRefillDate', false)" title="Today">T</button>
+              </div>
             </div>
           </div>
 
@@ -1077,22 +1069,6 @@
         <button class="btn btn-primary" onclick="executeWritePrint()">
           <i class="fa-solid fa-print"></i> <span data-i18n="wpPrintBtn">Print Label</span>
         </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ==================== MODAL: Alarm ==================== -->
-  <div id="alarmModal" class="mirs-modal-backdrop">
-    <div class="mirs-modal" style="border-top-color: var(--red-600);">
-      <div class="card-header">
-        <div class="card-title" style="color: var(--red-600);">
-          <i class="fa-solid fa-bell fa-shake"></i> <span data-i18n="alarmTitle">Insurance Refill Reminder!</span>
-        </div>
-      </div>
-      <div id="alarmModalBody" style="margin-bottom:16px;"></div>
-      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
-        <button class="btn btn-outline" onclick="snoozeActiveAlarm()" data-i18n="alarmSnooze">Snooze 10m</button>
-        <button class="btn btn-emerald" onclick="dismissActiveAlarm()" data-i18n="alarmDismiss">Done / Dismiss</button>
       </div>
     </div>
   </div>

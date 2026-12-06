@@ -18,7 +18,6 @@ let drugsFuse = null;
 let supabaseClient = null;
 let currentUser = null; // { id, pharmacy_code, pharmacy_name }
 let authMode = 'login';
-let activeAlarmPatient = null;
 let pendingImportRows = [];
 let currentLang = localStorage.getItem('mirs_lang') || 'en';
 
@@ -56,7 +55,6 @@ const I18N = {
     filterPolExpSoon: '⏳ Policy Expiring',
     filterPolExpired: '🚫 Policy Expired',
     filterImported: '📥 Imported',
-    filterAlarm: '⏰ Alarm',
     filterBlocked: '⛔ Blocked',
     btnDueToQueue: 'Send Due Today to Queue',
     btnClearFilters: 'Reset Filters',
@@ -65,7 +63,7 @@ const I18N = {
     policySectionTitle: 'Policy & Coverage Verification',
     btnVerifyPolicy: 'Check Policy API',
     lblNationalId: 'National / Iqama ID *',
-    lblPolicyNumber: 'Policy Number *',
+    lblPolicyNumber: 'Policy Number (Optional)',
     lblCompany: 'Insurance Company',
     lblPolicyStart: 'Policy Start Date',
     lblPolicyEnd: 'Policy End Date',
@@ -78,7 +76,6 @@ const I18N = {
     lblDispensingDate: 'Dispensing Date',
     lblNextRefill: 'Next Refill Date (Auto)',
     btnToday: 'Today',
-    lblAlarm: 'Reminder Alarm (Optional)',
     lblRefillDuration: 'Refill Duration (28 Days / Month — Max 3 Months)',
     month1: '1 Month (28d)',
     month2: '2 Months (56d)',
@@ -177,7 +174,6 @@ const I18N = {
     lblBlocked: 'BLOCKED',
     lblImported: 'Imported',
     lblReviewed: 'Reviewed',
-    lblAlarm: 'Alarm:',
     lblNoPatients: 'No matching insurance records found.',
     lblPolActive: 'Active',
     lblPolExpired: 'Expired',
@@ -237,9 +233,6 @@ const I18N = {
     wpCodeLbl: 'Approval / Policy / ID',
     wpNotesLbl: 'Notes / Instructions',
     wpPrintBtn: 'Print Label',
-    alarmTitle: 'Insurance Refill Reminder!',
-    alarmSnooze: 'Snooze 10m',
-    alarmDismiss: 'Done / Dismiss',
     attHeader: 'MIRS ATTACHMENTS',
     attBadge: '1-YEAR ARCHIVE',
     attSub: 'Images & PDF Documents',
@@ -325,7 +318,6 @@ const I18N = {
     filterPolExpSoon: '⏳ بوليصة تنتهي قريباً',
     filterPolExpired: '🚫 بوليصة منتهية',
     filterImported: '📥 مستورد',
-    filterAlarm: '⏰ بمنبه',
     filterBlocked: '⛔ محظور',
     btnDueToQueue: 'تحويل مستحقي اليوم للطابور',
     btnClearFilters: 'مسح الفلاتر',
@@ -334,20 +326,19 @@ const I18N = {
     policySectionTitle: 'بيانات البوليصة والتحقق',
     btnVerifyPolicy: 'استعلام البوليصة (API)',
     lblNationalId: 'رقم الهوية / الإقامة *',
-    lblPolicyNumber: 'رقم البوليصة *',
+    lblPolicyNumber: 'رقم البوليصة (اختياري)',
     lblCompany: 'شركة التأمين',
     lblPolicyStart: 'تاريخ بداية البوليصة',
     lblPolicyEnd: 'تاريخ انتهاء البوليصة',
     lblPatientName: 'اسم المريض',
     lblPhone: 'رقم الجوال',
-    lblApproval: 'رقم الموافقة الرئيسي *',
+    lblApproval: 'رقم الموافقة الرئيسي (اختياري)',
     lblInvoice: 'رقم الفاتورة (اختياري)',
     lblExtraApprovals: 'موافقات إضافية / ملاحظات (اختياري)',
     btnAddApproval: 'إضافة موافقة',
     lblDispensingDate: 'تاريخ الصرف',
     lblNextRefill: 'تاريخ الـ Refill القادم (تلقائي)',
     btnToday: 'اليوم',
-    lblAlarm: 'تنبيه / منبه (اختياري)',
     lblRefillDuration: 'مدة الـ Refill (الشهر = 28 يوم — أقصى مدة 3 شهور)',
     month1: 'شهر (28 يوم)',
     month2: 'شهرين (56 يوم)',
@@ -446,7 +437,6 @@ const I18N = {
     lblBlocked: 'محظور',
     lblImported: 'مستورد',
     lblReviewed: 'تمت المراجعة',
-    lblAlarm: 'منبه:',
     lblNoPatients: 'لا توجد سجلات تأمين مطابقة.',
     lblPolActive: 'سارية',
     lblPolExpired: 'منتهية',
@@ -506,9 +496,6 @@ const I18N = {
     wpCodeLbl: 'الموافقة / البوليصة / الهوية',
     wpNotesLbl: 'ملاحظات / تعليمات',
     wpPrintBtn: 'طباعة الملصق',
-    alarmTitle: 'تذكير موعد Refill التأمين!',
-    alarmSnooze: 'غفوة 10 دقائق',
-    alarmDismiss: 'تم / إغلاق',
     attHeader: 'مرفقات MIRS',
     attBadge: 'أرشيف سنة كاملة',
     attSub: 'صور وملفات PDF',
@@ -631,7 +618,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   setTodayDate('dispensingDate', true);
   await initScannerDatabases();
   await checkAuthSession();
-  initAlarmWatcher();
 });
 
 function startAnimatedFavicon() {
@@ -1427,37 +1413,21 @@ window.addEventListener('focus', async () => {
   } catch {}
 });
 
-async function checkPatientPolicyFromCard(patientId) {
+function checkPatientPolicyFromCard(patientId) {
   const p = patients.find(x => x.id === patientId);
   if (!p) return;
   chiTargetPatientId = patientId;
-  const endpoint = window.MIRS_CONFIG?.INSURANCE_API_URL || '/api/check-chi';
-  try {
-    showToast('⏳ Checking CHI policy...');
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ nationalId: p.nationalId, policyNumber: p.policyNumber })
-    });
-    const data = await res.json();
-    if (data.requiresPortalOrApi) {
-      openChiCompareModal({
-        policyNumber: p.policyNumber,
-        insuranceCompany: p.insuranceCompany,
-        policyStartDate: p.policyStartDate,
-        policyEndDate: p.policyEndDate
-      }, true, data.blockedBy, p);
-      return;
-    }
-    openChiCompareModal(data, false, '', p);
-  } catch {
-    openChiCompareModal({
-      policyNumber: p.policyNumber,
-      insuranceCompany: p.insuranceCompany,
-      policyStartDate: p.policyStartDate,
-      policyEndDate: p.policyEndDate
-    }, true, 'Enter updated CHI policy details to compare:', p);
-  }
+  chiActiveNationalId = p.nationalId || '';
+  openChiCompareModal({
+    policyNumber: p.policyNumber || '',
+    insuranceCompany: p.insuranceCompany || '',
+    policyStartDate: p.policyStartDate || '',
+    policyEndDate: p.policyEndDate || '',
+    nationalId: p.nationalId || ''
+  }, true, currentLang === 'ar'
+    ? 'تم فتح بوابة هيئة التأمين ونسخ رقم الهوية — الصقه ثم انسخ النتيجة واضغط Smart Paste Result:'
+    : 'IA Portal opened & National ID copied — paste ID, copy result, then click Smart Paste Result:', p);
+  openIaPortalWithId();
 }
 
 function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', targetPatient = null) {
@@ -1661,7 +1631,7 @@ async function savePatientForm(e, alsoAddToQueue = false) {
     dispensingDate: document.getElementById('dispensingDate').value,
     refillPeriod: Math.min(84, selectedRefillDays),
     nextRefillDate: document.getElementById('nextRefillDate').value,
-    sensorReminder: document.getElementById('sensorReminder').value,
+    sensorReminder: '',
     generalNote: document.getElementById('generalNote').value.trim(),
     approvalsList: extraApprovals,
     drugsList: [...formDrugsList],
@@ -1703,7 +1673,6 @@ function editPatient(id) {
   renderFormInvoiceBarcode();
   document.getElementById('dispensingDate').value = p.dispensingDate;
   document.getElementById('nextRefillDate').value = p.nextRefillDate;
-  document.getElementById('sensorReminder').value = p.sensorReminder || '';
   document.getElementById('generalNote').value = p.generalNote || '';
 
   document.getElementById('extraApprovalsContainer').innerHTML = '';
@@ -1788,7 +1757,6 @@ function renderPatients() {
     if (currentFilter === 'policy_expiring') return polState === 'expiring';
     if (currentFilter === 'policy_expired') return polState === 'expired';
     if (currentFilter === 'imported') return p.imported;
-    if (currentFilter === 'alarm') return !!p.sensorReminder;
     if (currentFilter === 'blocked') return p.isBlocked;
     return true;
   });
@@ -2008,10 +1976,12 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               <span>📅 <strong>${t('lblDispShort')}</strong></span>
               <input type="date" id="card-disp-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.dispensingDate || ''}" onchange="recalcCardFromDisp('${p.id}')" />
+              <button type="button" class="btn btn-sm btn-outline" style="padding:2px 7px; font-size:0.72rem; font-weight:900; min-width:26px;" onclick="setCardDateToday('${p.id}', 'disp')" title="Today">T</button>
             </div>
             <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
               <span>🔄 <strong>${t('lblRefillShort')}</strong></span>
               <input type="date" id="card-refill-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.nextRefillDate || ''}" onchange="markCardDirty('${p.id}')" />
+              <button type="button" class="btn btn-sm btn-outline" style="padding:2px 7px; font-size:0.72rem; font-weight:900; min-width:26px;" onclick="setCardDateToday('${p.id}', 'refill')" title="Today">T</button>
               <input type="hidden" id="card-dur-${p.id}" value="${p.refillPeriod || 28}" />
             </div>
           </div>
@@ -2287,6 +2257,21 @@ function markCardDirty(id) {
   if (rev) rev.style.display = 'inline-flex';
   const btn = document.getElementById(`card-confirm-btn-${id}`);
   if (btn) btn.classList.add('pulse-imported');
+}
+
+function setCardDateToday(id, field) {
+  const todayStr = typeof formatLocalYMD === 'function' ? formatLocalYMD(new Date()) : new Date().toISOString().split('T')[0];
+  if (field === 'disp') {
+    const dispEl = document.getElementById(`card-disp-${id}`);
+    if (!dispEl) return;
+    dispEl.value = todayStr;
+    recalcCardFromDisp(id);
+  } else {
+    const refillEl = document.getElementById(`card-refill-${id}`);
+    if (!refillEl) return;
+    refillEl.value = todayStr;
+    markCardDirty(id);
+  }
 }
 
 function recalcCardFromDisp(id) {
@@ -3920,62 +3905,7 @@ function downloadRefillTemplateExcel() {
   XLSX.writeFile(wb, 'MIRS_Refill_Template.xlsx');
 }
 
-// ==================== 12. Alarms & Notifications ====================
-function requestNotificationPermission() {
-  if ('Notification' in window) {
-    Notification.requestPermission().then(perm => {
-      showToast(perm === 'granted' ? '🔔 Notifications Enabled' : '⚠️ Notifications Blocked');
-    });
-  }
-}
 
-function initAlarmWatcher() {
-  setInterval(() => {
-    const now = new Date();
-    const pad = n => String(n).padStart(2, '0');
-    const nowStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    const due = patients.find(p => p.sensorReminder === nowStr);
-    if (due && (!activeAlarmPatient || activeAlarmPatient.id !== due.id)) {
-      activeAlarmPatient = due;
-      triggerAlarmModal(due);
-    }
-  }, 15000);
-}
-
-function triggerAlarmModal(p) {
-  document.getElementById('alarmModalBody').innerHTML = `
-    <p><strong>Patient:</strong> ${escapeHtml(p.patientName || p.nationalId)}</p>
-    <p><strong>Approval #:</strong> <span class="ltr-code">${escapeHtml(p.approvalNumber)}</span></p>
-    <p><strong>Policy #:</strong> <span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></p>`;
-  document.getElementById('alarmModal').classList.add('open');
-  playScannerFeedback('success');
-  if (navigator.serviceWorker?.controller) {
-    navigator.serviceWorker.controller.postMessage({
-      type: 'TRIGGER_NOTIFICATION',
-      title: `MIRS Refill: ${p.patientName || p.nationalId}`,
-      body: `Approval: ${p.approvalNumber} | Policy: ${p.policyNumber || '—'}`
-    });
-  }
-}
-
-async function snoozeActiveAlarm() {
-  if (!activeAlarmPatient) return;
-  const d = new Date(Date.now() + 10 * 60000);
-  const pad = n => String(n).padStart(2, '0');
-  activeAlarmPatient.sensorReminder = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  await persistPatient(activeAlarmPatient);
-  activeAlarmPatient = null;
-  closeModal('alarmModal');
-  showToast('⏰ Snoozed 10 minutes');
-}
-
-async function dismissActiveAlarm() {
-  if (!activeAlarmPatient) return;
-  activeAlarmPatient.sensorReminder = '';
-  await persistPatient(activeAlarmPatient);
-  activeAlarmPatient = null;
-  closeModal('alarmModal');
-}
 
 
 // ==================== 13. QR Data Hub Tab (Permanent Grouped QR Archive) ====================
