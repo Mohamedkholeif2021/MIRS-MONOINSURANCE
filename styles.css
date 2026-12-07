@@ -1792,6 +1792,50 @@ body {
 .btn-card-unblock { background: linear-gradient(135deg, #10b981 0%, #047857 100%); }
 .btn-card-del   { background: linear-gradient(135deg, #f43f5e 0%, #be123c 100%); min-width: 34px; }
 
+/* ==================== Smart Extension Install Banner ==================== */
+.mirs-ext-banner {
+  background: linear-gradient(135deg, #0f294a 0%, #1e3a8a 100%);
+  border: 2px solid #f97316;
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  box-shadow: 0 8px 24px rgba(15, 41, 74, 0.22);
+}
+
+.mirs-ext-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.mirs-ext-title {
+  font-weight: 900;
+  font-size: 0.94rem;
+  color: #ffffff;
+  margin-bottom: 2px;
+}
+
+.mirs-ext-sub {
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.mirs-ext-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .qr-render-stage {
   background: #ffffff;
   border: 3px solid var(--navy-900);

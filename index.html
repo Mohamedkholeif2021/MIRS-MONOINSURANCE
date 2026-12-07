@@ -154,6 +154,29 @@
   <!-- ==================== Main Content ==================== -->
   <main class="mirs-main">
 
+    <!-- Smart Extension Prompt Banner (auto-hides when MIRS Extension is active) -->
+    <div id="mirsExtBanner" class="mirs-ext-banner" style="display:none;">
+      <div class="mirs-ext-banner-left">
+        <img src="logo.svg" alt="MIRS" width="38" height="38" style="flex-shrink:0;" />
+        <div>
+          <div class="mirs-ext-title" data-i18n="extBannerTitle">تفعيل إضافة MIRS للنسخ التلقائي من هيئة التأمين</div>
+          <div class="mirs-ext-sub" data-i18n="extBannerSub">
+            حمّل الإضافة لتنسخ نتيجة التأمين وتعبّئها في المنصة وتُغلق صفحة الهيئة تلقائياً.
+            <span class="ltr-code" style="color:#fde68a;">chrome://extensions ← Developer mode ← Load unpacked</span>
+          </div>
+        </div>
+      </div>
+      <div class="mirs-ext-actions">
+        <a href="mirs-ia-extension.zip" download="mirs-ia-extension.zip" class="btn btn-sm btn-orange" style="text-decoration:none;">
+          <i class="fa-solid fa-download"></i> <span data-i18n="extBtnDownload">تحميل الإضافة (.zip)</span>
+        </a>
+        <button type="button" class="btn btn-sm btn-outline" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.3);" onclick="dismissExtBanner(true)" data-i18n="extBtnNever">
+          لا تظهر مرة أخرى
+        </button>
+        <button type="button" class="btn btn-sm btn-outline" style="background:rgba(255,255,255,0.08); color:#cbd5e1; border-color:rgba(255,255,255,0.2);" onclick="dismissExtBanner(false)" title="Close">✕</button>
+      </div>
+    </div>
+
     <!-- TAB 1: Due Today & Refill Tracker (Default Open on Due Today) -->
     <section id="patients-tab" class="tab-content active">
       <div class="stats-grid" id="statsGrid">

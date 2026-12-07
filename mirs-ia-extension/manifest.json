@@ -1,8 +1,13 @@
 {
   "manifest_version": 3,
   "name": "MIRS — IA Portal Auto-Sync",
-  "version": "1.0.0",
-  "description": "Click insurance result on ia.gov.sa to copy & auto-fill directly into MIRS Policy Verification modal.",
+  "version": "1.1.0",
+  "description": "Auto-copies insurance policy result from ia.gov.sa, sends it to MIRS, and closes the IA tab automatically.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "permissions": ["storage", "tabs"],
   "host_permissions": [
     "https://www.ia.gov.sa/*",
@@ -25,7 +30,7 @@
         "http://127.0.0.1/*"
       ],
       "js": ["mirs-bridge.js"],
-      "run_at": "document_idle"
+      "run_at": "document_start"
     }
   ]
 }

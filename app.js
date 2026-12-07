@@ -243,6 +243,10 @@ const I18N = {
     attEmptyHint: 'Click any image or PDF on the left to preview & zoom here.',
     attEmptyList: 'No attachments yet.',
     btnShareFiles: 'Share Files Link',
+    extBannerTitle: 'Install MIRS IA Portal Auto-Sync Extension',
+    extBannerSub: 'Download to auto-copy insurance results, fill MIRS automatically, and close the IA tab. (chrome://extensions → Developer mode → Load unpacked)',
+    extBtnDownload: 'Download Extension (.zip)',
+    extBtnNever: "Don't show again",
     lbTitle: 'Product Image',
     lbZoomOut: '➖ Zoom Out',
     lbZoomIn: '➕ Zoom In',
@@ -507,6 +511,10 @@ const I18N = {
     attEmptyHint: 'اضغط على أي صورة أو PDF للمعاينة والتكبير هنا.',
     attEmptyList: 'لا توجد مرفقات بعد.',
     btnShareFiles: 'مشاركة رابط الملفات',
+    extBannerTitle: 'تفعيل إضافة MIRS للنسخ التلقائي من هيئة التأمين',
+    extBannerSub: 'حمّل الإضافة لتنسخ نتيجة التأمين وتعبّئها في المنصة وتُغلق صفحة الهيئة تلقائياً. (chrome://extensions ← Developer mode ← Load unpacked)',
+    extBtnDownload: 'تحميل الإضافة (.zip)',
+    extBtnNever: 'لا تظهر مرة أخرى',
     lbTitle: 'صورة الصنف',
     lbZoomOut: '➖ تصغير',
     lbZoomIn: '➕ تكبير',
@@ -913,7 +921,33 @@ async function enterAuthenticatedApp() {
     window._isRestoringRoute = false;
     pushMirsRoute({ tab: 'patients', filter: 'today' }, true);
   }
+  setTimeout(checkAndShowExtensionBanner, 500);
 }
+
+function checkAndShowExtensionBanner() {
+  const banner = document.getElementById('mirsExtBanner');
+  if (!banner) return;
+  const isExtActive = document.documentElement.dataset.mirsExtActive === '1';
+  const isHiddenPref = localStorage.getItem('mirs_hide_ext_banner') === '1';
+  if (isExtActive || isHiddenPref) {
+    banner.style.display = 'none';
+    return;
+  }
+  banner.style.display = 'flex';
+}
+
+function dismissExtBanner(permanent = false) {
+  if (permanent) {
+    localStorage.setItem('mirs_hide_ext_banner', '1');
+  }
+  const banner = document.getElementById('mirsExtBanner');
+  if (banner) banner.style.display = 'none';
+}
+
+window.addEventListener('MIRS_EXT_READY', () => {
+  const banner = document.getElementById('mirsExtBanner');
+  if (banner) banner.style.display = 'none';
+});
 
 function handleLogout() {
   localStorage.removeItem('mirs_current_pharmacy');
