@@ -979,7 +979,7 @@ function checkAndShowExtensionBanner() {
 function initMirsBookmarklet() {
   const link = document.getElementById('mirsBookmarkletLink');
   if (!link || link.dataset.ready === '1') return;
-  const code = "(function(){var t=(document.body&&document.body.innerText||'').trim();if(!/رقم الوثيقة|Policy Number/i.test(t)||!/شركة التأمين|Insurance Company/i.test(t)){alert('افتح نتيجة الاستعلام على صفحة هيئة التأمين أولاً');return;}var done=function(){setTimeout(function(){try{window.close();}catch(e){}},150);};if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');}catch(e){}a.remove();done();});}else{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');}catch(e){}a.remove();done();}})();";
+  const code = "(function(){var t=(document.body&&(document.body.innerText||document.body.textContent)||'').trim();if(!/رقم الوثيقة|Policy Number/i.test(t)||!/شركة التأمين|Insurance Company/i.test(t)){alert('افتح نتيجة الاستعلام على صفحة هيئة التأمين أولاً');return;}try{if(window.opener&&!window.opener.closed){window.opener.postMessage({type:'MIRS_IA_RESULT_CAPTURED',text:t},'*');}}catch(e){}try{var a=document.createElement('textarea');a.value=t;a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.focus();a.select();document.execCommand('copy');a.remove();}catch(e){}try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).catch(function(){});}}catch(e){}setTimeout(function(){try{window.close();}catch(e){}},200);})();";
   link.setAttribute('href', 'javascript:' + code);
   link.dataset.ready = '1';
 }
@@ -1672,7 +1672,7 @@ function parseIaPortalText(rawText) {
   const policyNumber = pickAfter(['رقم الوثيقة', 'Policy Number', 'Policy #']);
   const beneficiaryType = pickAfter(['نوع المستفيد', 'Beneficiary Type']);
   const beneficiaryNumber = pickAfter(['رقم المستفيد', 'Beneficiary Number', 'Beneficiary #']);
-  const nationalId = pickAfter(['رقم الهوية', 'Identity Number', 'National ID']) || beneficiaryNumber;
+  const nationalId = pickAfter(['رقم الهوية', 'Identity Number', 'National ID']);
   const className = pickAfter(['اسم الفئة', 'Class Name', 'Class']);
   const networkNum = pickAfter(['رقم الشبكة', 'Network ID', 'Network Number', 'Network']);
   const deductible = pickAfter(['نسبة التحمل', 'Deductible Rate', 'Deductible']);
@@ -1705,7 +1705,7 @@ async function smartPasteIaResult() {
     }
   } catch {}
 
-  if (!clip || (!clip.includes('رقم الوثيقة') && !clip.includes('شركة التأمين') && !clip.includes('Policy'))) {
+  if (!clip || !/رقم الوثيقة|شركة التأمين|Policy Number|Insurance Company/i.test(clip)) {
     const pasted = await showMirsPromptModal({
       title: 'Smart Paste Result',
       message: currentLang === 'ar'
@@ -1733,7 +1733,7 @@ function applyParsedIaTextToModal(rawText, silent = false) {
   if (parsed.company) document.getElementById('chiNewCompany').value = parsed.company;
   if (parsed.startDate) document.getElementById('chiNewStart').value = parsed.startDate;
   if (parsed.endDate) document.getElementById('chiNewEnd').value = parsed.endDate;
-  if (parsed.nationalId) chiActiveNationalId = parsed.nationalId;
+  if (!chiActiveNationalId && parsed.nationalId) chiActiveNationalId = parsed.nationalId;
 
   chiActiveExtraMeta = {
     beneficiaryType: parsed.beneficiaryType || chiActiveExtraMeta.beneficiaryType || 'Primary',
@@ -1790,7 +1790,7 @@ window.addEventListener('focus', async () => {
     if (!navigator.clipboard || !navigator.clipboard.readText) return;
     const clip = await navigator.clipboard.readText();
     if (!clip || clip === _lastAutoClip) return;
-    if (clip.includes('رقم الوثيقة') || clip.includes('شركة التأمين') || clip.includes('Policy Number')) {
+    if (/رقم الوثيقة|شركة التأمين|Policy Number|Insurance Company/i.test(clip)) {
       _lastAutoClip = clip;
       const parsed = parseIaPortalText(clip);
       const expectedId = String(chiActiveNationalId || '').replace(/\D/g, '');
