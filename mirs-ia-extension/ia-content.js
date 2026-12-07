@@ -4,6 +4,29 @@
 
   let lastSentSignature = '';
 
+  function toAsciiDigits(str) {
+    return String(str || '')
+      .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
+      .replace(/[\u06F0-\u06F9]/g, ch => String(ch.charCodeAt(0) - 0x06F0));
+  }
+
+  function extractResultNationalId(txt) {
+    const lines = toAsciiDigits(txt).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const labels = ['رقم المستفيد', 'رقم الهوية', 'Identity Number', 'National ID'];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      for (const lbl of labels) {
+        if (line === lbl || line.startsWith(lbl + ':') || line.startsWith(lbl + ' :')) {
+          const inlineVal = line.slice(lbl.length).replace(/^[\s:]+/, '').trim();
+          const val = inlineVal || (lines[i + 1] || '');
+          const digits = val.replace(/\D/g, '');
+          if (digits.length >= 6) return digits;
+        }
+      }
+    }
+    return '';
+  }
+
   function hasPolicyResultText(txt) {
     if (!txt) return false;
     const hasLabels =
@@ -11,11 +34,22 @@
       (/شركة التأمين|Insurance Company/i.test(txt)) &&
       (/تاريخ الانتهاء|تاريخ الإصدار|Expiry Date|Start Date/i.test(txt));
     if (!hasLabels) return false;
-    // Ensure actual policy numbers/dates exist, not just empty skeleton
     return /\d{3,}/.test(txt);
   }
 
-  function showIaToast(msg) {
+  function getExpectedNationalId() {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ type: 'MIRS_GET_EXPECTED_ID' }, (res) => {
+          resolve(String(res?.nationalId || '').replace(/\D/g, ''));
+        });
+      } catch {
+        resolve('');
+      }
+    });
+  }
+
+  function showIaToast(msg, isWarn = false) {
     let el = document.getElementById('mirs-ia-ext-toast');
     if (!el) {
       el = document.createElement('div');
@@ -25,25 +59,38 @@
         bottom: '20px',
         left: '20px',
         zIndex: '2147483647',
-        background: 'linear-gradient(135deg, #059669, #047857)',
         color: '#ffffff',
         padding: '12px 18px',
         borderRadius: '12px',
         fontFamily: 'Cairo, Segoe UI, sans-serif',
         fontWeight: '800',
         fontSize: '14px',
-        boxShadow: '0 10px 25px rgba(0,0,0,0.28)',
-        border: '1.5px solid #34d399'
+        boxShadow: '0 10px 25px rgba(0,0,0,0.28)'
       });
       document.body.appendChild(el);
     }
+    el.style.background = isWarn
+      ? 'linear-gradient(135deg, #d97706, #b45309)'
+      : 'linear-gradient(135deg, #059669, #047857)';
+    el.style.border = isWarn ? '1.5px solid #fde68a' : '1.5px solid #34d399';
     el.textContent = msg;
     el.style.display = 'block';
   }
 
-  async function captureAndSendToMirs(closeAfter = true) {
+  async function captureAndSendToMirs(closeAfter = true, forceManual = false) {
     const fullText = (document.body?.innerText || '').trim();
     if (!hasPolicyResultText(fullText)) return false;
+
+    const expectedId = await getExpectedNationalId();
+    const resultId = extractResultNationalId(fullText);
+
+    if (expectedId && resultId && expectedId !== resultId) {
+      showIaToast(
+        `⏳ النتيجة المعروضة تخص هوية (${resultId}) — في انتظار الاستعلام عن الهوية المطلوبة (${expectedId})`,
+        true
+      );
+      if (!forceManual) return false;
+    }
 
     try {
       await navigator.clipboard.writeText(fullText);
@@ -57,11 +104,16 @@
       });
     } catch {}
 
-    showIaToast('✅ تم نسخ النتيجة وإرسالها لـ MIRS — جاري إغلاق التاب...');
+    showIaToast('✅ تم نسخ النتيجة وإرسالها لـ MIRS — جاري إغلاق التاب...', false);
+    if (closeAfter) {
+      setTimeout(() => {
+        try { window.close(); } catch {}
+      }, 280);
+    }
     return true;
   }
 
-  function ensureFloatingButtonAndAutoCapture() {
+  async function ensureFloatingButtonAndAutoCapture() {
     const txt = (document.body?.innerText || '').trim();
     let btn = document.getElementById('mirs-ia-send-btn');
     if (!hasPolicyResultText(txt)) {
@@ -69,17 +121,19 @@
       return;
     }
 
+    const expectedId = await getExpectedNationalId();
+    const resultId = extractResultNationalId(txt);
+    const isMismatch = !!(expectedId && resultId && expectedId !== resultId);
+
     if (!btn) {
       btn = document.createElement('button');
       btn.id = 'mirs-ia-send-btn';
       btn.type = 'button';
-      btn.textContent = '📋 نسخ وإرسال لـ MIRS وإغلاق التاب';
       Object.assign(btn.style, {
         position: 'fixed',
         top: '16px',
         left: '16px',
         zIndex: '2147483647',
-        background: 'linear-gradient(135deg, #ea580c, #c2410c)',
         color: '#ffffff',
         border: '2px solid #ffffff',
         borderRadius: '12px',
@@ -88,22 +142,32 @@
         fontWeight: '900',
         fontSize: '14px',
         cursor: 'pointer',
-        boxShadow: '0 8px 22px rgba(234, 88, 12, 0.45)'
+        boxShadow: '0 8px 22px rgba(0, 0, 0, 0.35)'
       });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        captureAndSendToMirs(true);
+        captureAndSendToMirs(true, true);
       });
       document.body.appendChild(btn);
     }
+
+    if (isMismatch) {
+      btn.textContent = `⏳ نتيجة قديمة (${resultId}) — مطلوب (${expectedId})`;
+      btn.style.background = 'linear-gradient(135deg, #d97706, #b45309)';
+      btn.style.display = 'inline-block';
+      showIaToast(`⏳ النتيجة المعروضة تخص هوية (${resultId}) — اضغط استعلام جديد وأدخل (${expectedId})`, true);
+      return;
+    }
+
+    btn.textContent = '📋 نسخ وإرسال لـ MIRS وإغلاق التاب';
+    btn.style.background = 'linear-gradient(135deg, #ea580c, #c2410c)';
     btn.style.display = 'inline-block';
 
-    // Auto-copy, auto-send, and auto-close once per rendered result
-    const sig = txt.slice(0, 300) + '|' + txt.length;
+    const sig = `${resultId}|${txt.slice(0, 260)}|${txt.length}`;
     if (sig !== lastSentSignature) {
       lastSentSignature = sig;
       setTimeout(() => {
-        captureAndSendToMirs(true);
+        captureAndSendToMirs(true, false);
       }, 350);
     }
   }
@@ -114,7 +178,7 @@
     }
     const txt = document.body?.innerText || '';
     if (hasPolicyResultText(txt)) {
-      captureAndSendToMirs(true);
+      captureAndSendToMirs(true, false);
     }
   }, true);
 

@@ -1477,6 +1477,7 @@ async function openQuickIaPolicyCheck() {
 let _iaPopupRef = null;
 function openIaPortalWithId() {
   const id = (chiActiveNationalId || document.getElementById('nationalId')?.value || '').trim();
+  try { window.postMessage({ type: 'MIRS_SET_EXPECTED_ID', nationalId: id }, '*'); } catch {}
   if (id && typeof copyTextToClipboard === 'function') {
     copyTextToClipboard(id);
     showToast(currentLang === 'ar' ? `📋 تم نسخ الهوية (${id}) — الصقها في نافذة هيئة التأمين` : `📋 Copied ID (${id}) — paste in IA Portal`);
@@ -1696,9 +1697,18 @@ function applyParsedIaTextToModal(rawText, silent = false) {
 
 window.addEventListener('message', (event) => {
   if (event?.data?.type === 'MIRS_IA_RESULT_CAPTURED' && event.data.text) {
+    const parsed = parseIaPortalText(event.data.text);
+    const expectedId = String(chiActiveNationalId || '').replace(/\D/g, '');
+    const incomingId = String(parsed.nationalId || '').replace(/\D/g, '');
+    if (chiTargetPatientId && expectedId && incomingId && expectedId !== incomingId) {
+      showToast(currentLang === 'ar'
+        ? `⚠️ تم تجاهل نتيجة لهوية أخرى (${incomingId}) — المطلوب (${expectedId})`
+        : `⚠️ Ignored result for different ID (${incomingId}) — expected (${expectedId})`);
+      return;
+    }
+
     const modal = document.getElementById('chiCompareModal');
     if (modal && !modal.classList.contains('open')) {
-      const parsed = parseIaPortalText(event.data.text);
       if (parsed.nationalId) chiActiveNationalId = parsed.nationalId;
       openChiCompareModal({
         policyNumber: parsed.policyNumber || '',
@@ -1709,6 +1719,8 @@ window.addEventListener('message', (event) => {
       }, true, currentLang === 'ar' ? 'تم استلام بيانات الوثيقة تلقائياً من بوابة هيئة التأمين:' : 'Received policy details automatically from IA Portal:');
     }
     applyParsedIaTextToModal(event.data.text, true);
+    try { if (_iaPopupRef && !_iaPopupRef.closed) _iaPopupRef.close(); } catch {}
+    try { window.focus(); } catch {}
   }
 });
 
