@@ -1071,6 +1071,7 @@ function mapDbPatient(row) {
     policyStartDate: row.policy_start_date || '',
     policyEndDate: row.policy_end_date || '',
     policyBeneficiary: row.policy_beneficiary || '',
+    policyBeneficiaryNumber: row.policy_beneficiary_number || '',
     policyClass: row.policy_class || '',
     policyNetwork: row.policy_network || '',
     policyDeductible: row.policy_deductible || '',
@@ -1106,6 +1107,7 @@ function buildPatientPayload(p) {
     policy_start_date: p.policyStartDate || null,
     policy_end_date: p.policyEndDate || null,
     policy_beneficiary: p.policyBeneficiary || '',
+    policy_beneficiary_number: p.policyBeneficiaryNumber || '',
     policy_class: p.policyClass || '',
     policy_network: p.policyNetwork || '',
     policy_deductible: p.policyDeductible || '',
@@ -1547,7 +1549,7 @@ function openIaPortalWithId() {
   }
 }
 
-function buildIaPolicyCardHtml({ company, policyNumber, nationalId, beneficiaryType, className, networkNum, deductible, maxLimit, uploadDate, startDate, endDate }) {
+function buildIaPolicyCardHtml({ company, policyNumber, nationalId, beneficiaryType, beneficiaryNumber, className, networkNum, deductible, maxLimit, uploadDate, startDate, endDate }) {
   const logoHtml = getInsuranceCompanyLogoHtml(company, 34);
   const ar = currentLang === 'ar';
   return `
@@ -1568,7 +1570,8 @@ function buildIaPolicyCardHtml({ company, policyNumber, nationalId, beneficiaryT
           <div class="ia-info-item"><small>${ar ? 'رقم الشبكة' : 'Network #'}</small><strong class="ltr-code">${escapeHtml(networkNum || '—')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'نوع المستفيد' : 'Beneficiary'}</small><strong>${escapeHtml(beneficiaryType || 'Primary')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'نسبة التحمل' : 'Deductible'}</small><strong>${escapeHtml(deductible || '—')}</strong></div>
-          <div class="ia-info-item"><small>${ar ? 'رقم المستفيد' : 'National ID'}</small><strong class="ltr-code">${escapeHtml(nationalId || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'رقم المستفيد' : 'Beneficiary #'}</small><strong class="ltr-code">${escapeHtml(beneficiaryNumber || nationalId || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'رقم الهوية' : 'National ID'}</small><strong class="ltr-code">${escapeHtml(nationalId || '—')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'الحد الأقصى' : 'Max Limit'}</small><strong>${escapeHtml(maxLimit || '—')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'اسم الفئة' : 'Class'}</small><strong>${escapeHtml(className || '—')}</strong></div>
         </div>
@@ -1651,8 +1654,10 @@ function parseIaPortalText(rawText) {
   const pickAfter = (labels) => {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      const upperLine = line.toUpperCase();
       for (const lbl of labels) {
-        if (line === lbl || line.startsWith(lbl + ':') || line.startsWith(lbl + ' :')) {
+        const upperLbl = lbl.toUpperCase();
+        if (upperLine === upperLbl || upperLine.startsWith(upperLbl + ':') || upperLine.startsWith(upperLbl + ' :')) {
           const inlineVal = line.slice(lbl.length).replace(/^[\s:]+/, '').trim();
           if (inlineVal) return inlineVal;
           if (i + 1 < lines.length) return lines[i + 1];
@@ -1666,10 +1671,11 @@ function parseIaPortalText(rawText) {
   const company = typeof normalizeInsuranceCompanyName === 'function' ? normalizeInsuranceCompanyName(rawCompany) : rawCompany;
   const policyNumber = pickAfter(['رقم الوثيقة', 'Policy Number', 'Policy #']);
   const beneficiaryType = pickAfter(['نوع المستفيد', 'Beneficiary Type']);
-  const nationalId = pickAfter(['رقم الهوية', 'Identity Number', 'National ID', 'رقم المستفيد']);
+  const beneficiaryNumber = pickAfter(['رقم المستفيد', 'Beneficiary Number', 'Beneficiary #']);
+  const nationalId = pickAfter(['رقم الهوية', 'Identity Number', 'National ID']) || beneficiaryNumber;
   const className = pickAfter(['اسم الفئة', 'Class Name', 'Class']);
-  const networkNum = pickAfter(['رقم الشبكة', 'Network Number', 'Network']);
-  const deductible = pickAfter(['نسبة التحمل', 'Deductible']);
+  const networkNum = pickAfter(['رقم الشبكة', 'Network ID', 'Network Number', 'Network']);
+  const deductible = pickAfter(['نسبة التحمل', 'Deductible Rate', 'Deductible']);
   const maxLimit = pickAfter(['الحد الأقصى', 'Max Limit', 'Maximum Limit']);
   const uploadRaw = pickAfter(['تاريخ الرفع', 'Upload Date']);
   const startRaw = pickAfter(['تاريخ الإصدار', 'Issue Date', 'Start Date']);
@@ -1679,6 +1685,7 @@ function parseIaPortalText(rawText) {
     company,
     policyNumber,
     beneficiaryType,
+    beneficiaryNumber,
     nationalId,
     className,
     networkNum,
@@ -1730,6 +1737,7 @@ function applyParsedIaTextToModal(rawText, silent = false) {
 
   chiActiveExtraMeta = {
     beneficiaryType: parsed.beneficiaryType || chiActiveExtraMeta.beneficiaryType || 'Primary',
+    beneficiaryNumber: parsed.beneficiaryNumber || chiActiveExtraMeta.beneficiaryNumber || '',
     className: parsed.className || chiActiveExtraMeta.className || '—',
     networkNum: parsed.networkNum || chiActiveExtraMeta.networkNum || '—',
     deductible: parsed.deductible || chiActiveExtraMeta.deductible || '—',
@@ -1826,6 +1834,7 @@ function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', ta
   chiActiveNationalId = targetPatient ? (targetPatient.nationalId || '') : (chiData.nationalId || document.getElementById('nationalId')?.value.trim() || '');
   chiActiveExtraMeta = {
     beneficiaryType: chiData.beneficiaryType || targetPatient?.policyBeneficiary || 'Primary',
+    beneficiaryNumber: chiData.beneficiaryNumber || targetPatient?.policyBeneficiaryNumber || '',
     className: chiData.className || targetPatient?.policyClass || '—',
     networkNum: chiData.networkNum || targetPatient?.policyNetwork || '—',
     deductible: chiData.deductible || targetPatient?.policyDeductible || '—',
@@ -1869,6 +1878,7 @@ async function applyChiPolicyUpdate(opts = {}) {
       p.policyStartDate = newStart;
       p.policyEndDate = newEnd;
       if (chiActiveExtraMeta.beneficiaryType && chiActiveExtraMeta.beneficiaryType !== '—') p.policyBeneficiary = chiActiveExtraMeta.beneficiaryType;
+      if (chiActiveExtraMeta.beneficiaryNumber && chiActiveExtraMeta.beneficiaryNumber !== '—') p.policyBeneficiaryNumber = chiActiveExtraMeta.beneficiaryNumber;
       if (chiActiveExtraMeta.className && chiActiveExtraMeta.className !== '—') p.policyClass = chiActiveExtraMeta.className;
       if (chiActiveExtraMeta.networkNum && chiActiveExtraMeta.networkNum !== '—') p.policyNetwork = chiActiveExtraMeta.networkNum;
       if (chiActiveExtraMeta.deductible && chiActiveExtraMeta.deductible !== '—') p.policyDeductible = chiActiveExtraMeta.deductible;
@@ -2015,6 +2025,7 @@ async function savePatientForm(e, alsoAddToQueue = false) {
     policyStartDate: document.getElementById('policyStartDate').value,
     policyEndDate: document.getElementById('policyEndDate').value,
     policyBeneficiary: window._pendingFormPolicyMeta?.beneficiaryType || existing?.policyBeneficiary || '',
+    policyBeneficiaryNumber: window._pendingFormPolicyMeta?.beneficiaryNumber || existing?.policyBeneficiaryNumber || '',
     policyClass: window._pendingFormPolicyMeta?.className || existing?.policyClass || '',
     policyNetwork: window._pendingFormPolicyMeta?.networkNum || existing?.policyNetwork || '',
     policyDeductible: window._pendingFormPolicyMeta?.deductible || existing?.policyDeductible || '',
@@ -2336,42 +2347,43 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
           <svg class="inline-inv-barcode" data-inv="${escapeAttr(p.invoiceNumber)}"></svg>
         </div>` : ''}
 
-        <!-- Box 2: Insurance Policy Company + Logo + Check Button + Start/End Date Boxes -->
-        <div class="mirs-policy-card-box ${pol.state}" style="align-items:center;">
-          <div style="flex:1; min-width:0;">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+        <!-- Box 2: Insurance Policy Company + Logo + Check Button + Top-Fixed Days Circle + Start/End Dates -->
+        <div class="mirs-policy-card-box ${pol.state}">
+          <div class="mirs-policy-top-row">
+            <div class="mirs-policy-left-meta">
               ${getInsuranceCompanyLogoHtml(p.insuranceCompany, 26)}
-              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" autocomplete="off" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:155px; background:rgba(255,255,255,0.88);"
+              <input type="text" id="card-comp-${p.id}" class="form-input bidi-text" autocomplete="off" style="padding:3px 8px; font-size:0.78rem; font-weight:800; width:145px; max-width:100%; background:rgba(255,255,255,0.9);"
                      placeholder="${t('phCompany')}" value="${escapeAttr(p.insuranceCompany || '')}"
                      onfocus="openPremiumCompanyDropdown(this)" oninput="openPremiumCompanyDropdown(this); markCardDirty('${p.id}');" />
               <span class="badge ${pol.badgeClass}">${pol.label}</span>
-              <button type="button" class="btn btn-sm btn-primary" style="padding:2px 8px; font-size:0.72rem;" onclick="checkPatientPolicyFromCard('${p.id}')" title="${t('btnCheckPolicy')}">
+              <button type="button" class="btn btn-sm btn-primary" style="padding:3px 9px; font-size:0.72rem;" onclick="checkPatientPolicyFromCard('${p.id}')" title="${t('btnCheckPolicy')}">
                 <i class="fa-solid fa-shield-halved"></i> ${t('btnCheckPolicy')}
               </button>
             </div>
-            <div id="card-comp-sug-${p.id}" style="display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;"></div>
-            <div class="policy-dates-grid">
-              <div class="policy-date-box">
-                <label>${t('lblPolicyStartCaps')}</label>
-                <input type="date" id="card-pstart-${p.id}" value="${p.policyStartDate || ''}" onchange="markCardDirty('${p.id}')" />
-              </div>
-              <div class="policy-date-box">
-                <label>${t('lblPolicyEndCaps')}</label>
-                <input type="date" id="card-pend-${p.id}" value="${p.policyEndDate || ''}" onchange="markCardDirty('${p.id}')" />
-              </div>
+            <div class="policy-days-circle ${pol.state} ${pol.daysLeft !== null && pol.daysLeft < 28 ? 'under28' : ''}" title="${t('lblDaysUnit')}">
+              <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
+              <small>${pol.daysLeft !== null ? t('lblDaysUnit') : ''}</small>
             </div>
-            ${(p.policyClass || p.policyDeductible || p.policyNetwork || p.policyMaxLimit) ? `
-              <div style="display:flex; gap:5px; flex-wrap:wrap; margin-top:6px; font-size:0.7rem;">
-                ${p.policyClass && p.policyClass !== '—' ? `<span class="badge badge-navy">${currentLang === 'ar' ? 'الفئة:' : 'Class:'} ${escapeHtml(p.policyClass)}</span>` : ''}
-                ${p.policyDeductible && p.policyDeductible !== '—' ? `<span class="badge badge-orange">${currentLang === 'ar' ? 'التحمل:' : 'Ded:'} ${escapeHtml(p.policyDeductible)}</span>` : ''}
-                ${p.policyNetwork && p.policyNetwork !== '—' ? `<span class="badge badge-navy">${currentLang === 'ar' ? 'شبكة:' : 'Net:'} ${escapeHtml(p.policyNetwork)}</span>` : ''}
-                ${p.policyMaxLimit && p.policyMaxLimit !== '—' ? `<span class="badge badge-emerald">${currentLang === 'ar' ? 'حد أقصى:' : 'Max:'} ${escapeHtml(p.policyMaxLimit)}</span>` : ''}
-              </div>` : ''}
           </div>
-          <div class="policy-days-circle ${pol.state} ${pol.daysLeft !== null && pol.daysLeft < 28 ? 'under28' : ''}" title="${t('lblDaysUnit')}">
-            <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
-            <small>${pol.daysLeft !== null ? t('lblDaysUnit') : ''}</small>
+          <div id="card-comp-sug-${p.id}" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
+          <div class="policy-dates-grid" style="margin-top:0;">
+            <div class="policy-date-box">
+              <label>${t('lblPolicyStartCaps')}</label>
+              <input type="date" id="card-pstart-${p.id}" value="${p.policyStartDate || ''}" onchange="markCardDirty('${p.id}')" />
+            </div>
+            <div class="policy-date-box">
+              <label>${t('lblPolicyEndCaps')}</label>
+              <input type="date" id="card-pend-${p.id}" value="${p.policyEndDate || ''}" onchange="markCardDirty('${p.id}')" />
+            </div>
           </div>
+          ${(p.policyBeneficiaryNumber || p.policyClass || p.policyDeductible || p.policyNetwork || p.policyMaxLimit) ? `
+            <div style="display:flex; gap:5px; flex-wrap:wrap; font-size:0.7rem;">
+              ${p.policyBeneficiaryNumber && p.policyBeneficiaryNumber !== '—' ? `<span class="badge badge-navy copy-chip-btn" onclick="copyTextToClipboard('${escapeAttr(p.policyBeneficiaryNumber)}')" title="${t('btnCopy')}">${currentLang === 'ar' ? 'رقم المستفيد:' : 'Ben #:'} <span class="ltr-code">${escapeHtml(p.policyBeneficiaryNumber)}</span> 📋</span>` : ''}
+              ${p.policyClass && p.policyClass !== '—' ? `<span class="badge badge-navy">${currentLang === 'ar' ? 'الفئة:' : 'Class:'} ${escapeHtml(p.policyClass)}</span>` : ''}
+              ${p.policyDeductible && p.policyDeductible !== '—' ? `<span class="badge badge-orange">${currentLang === 'ar' ? 'التحمل:' : 'Ded:'} ${escapeHtml(p.policyDeductible)}</span>` : ''}
+              ${p.policyNetwork && p.policyNetwork !== '—' ? `<span class="badge badge-navy">${currentLang === 'ar' ? 'شبكة:' : 'Net:'} ${escapeHtml(p.policyNetwork)}</span>` : ''}
+              ${p.policyMaxLimit && p.policyMaxLimit !== '—' ? `<span class="badge badge-emerald">${currentLang === 'ar' ? 'حد أقصى:' : 'Max:'} ${escapeHtml(p.policyMaxLimit)}</span>` : ''}
+            </div>` : ''}
         </div>
 
         <!-- Box 3: Creative 3-Month Policy Capacity Meter (1-28d=1M, 29-56d=2M, 57+d=3M) -->
@@ -2457,27 +2469,29 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
         <div class="card-actions-bar">
           <div class="card-actions-group">
             <button class="card-action-tile btn-card-queue" onclick="addToQueue('${p.id}')" title="${t('btnQueue')}">
-              <i class="fa-solid fa-people-line"></i> ${t('btnQueue')}
-            </button>
-            <button class="card-action-tile btn-card-drugs" onclick="openDrugsManager('patient', '${p.id}')" title="${t('dmTitle')}">
-              <i class="fa-solid fa-pills"></i> ${t('btnDrugs')} (${(p.drugsList || []).length})
-            </button>
-            <button class="card-action-tile btn-card-qr" onclick="openScannerForTarget('patient', '${p.id}')" title="${t('btnQR')}">
-              <i class="fa-solid fa-qrcode"></i> ${t('btnQR')}
-            </button>
-            <button class="card-action-tile btn-card-files" onclick="openAttachmentsModal('${p.id}')" title="${t('attHeader')}">
-              <i class="fa-solid fa-paperclip"></i> ${t('btnFiles')} (${getAttachmentsForPatientOrNid(p.id, p.nationalId).length})
+              <i class="fa-solid fa-people-line"></i> <span>${t('btnQueue')}</span>
             </button>
           </div>
           <div class="card-actions-group">
+            <button class="card-action-tile btn-card-drugs" onclick="openDrugsManager('patient', '${p.id}')" title="${t('dmTitle')}">
+              <i class="fa-solid fa-pills"></i>
+              ${(p.drugsList || []).length ? `<span class="tile-count-badge">${(p.drugsList || []).length}</span>` : ''}
+            </button>
+            <button class="card-action-tile btn-card-qr" onclick="openScannerForTarget('patient', '${p.id}')" title="${t('btnQR')}">
+              <i class="fa-solid fa-qrcode"></i>
+            </button>
+            <button class="card-action-tile btn-card-files" onclick="openAttachmentsModal('${p.id}')" title="${t('attHeader')}">
+              <i class="fa-solid fa-paperclip"></i>
+              ${(() => { const fc = getAttachmentsForPatientOrNid(p.id, p.nationalId).length; return fc ? `<span class="tile-count-badge">${fc}</span>` : ''; })()}
+            </button>
             <button class="card-action-tile btn-card-edit" onclick="toggleCardInlineEdit('${p.id}')" title="${t('btnEdit')}">
-              <i class="fa-solid fa-pen-to-square"></i> ${t('btnEdit')}
+              <i class="fa-solid fa-pen-to-square"></i>
             </button>
             <button class="card-action-tile btn-card-wa" onclick="shareWhatsApp('${p.id}')" title="WhatsApp">
               <i class="fa-brands fa-whatsapp"></i>
             </button>
             <button class="card-action-tile ${p.isBlocked ? 'btn-card-unblock' : 'btn-card-block'}" onclick="toggleBlockPatient('${p.id}')" title="${p.isBlocked ? t('btnUnblock') : t('btnBlock')}">
-              <i class="fa-solid ${p.isBlocked ? 'fa-unlock' : 'fa-ban'}"></i> ${p.isBlocked ? t('btnUnblock') : t('btnBlock')}
+              <i class="fa-solid ${p.isBlocked ? 'fa-unlock' : 'fa-ban'}"></i>
             </button>
             <button class="card-action-tile btn-card-del" onclick="deletePatient('${p.id}')" title="${t('btnDelete')}">
               <i class="fa-solid fa-trash-can"></i>
@@ -2930,6 +2944,14 @@ async function addToQueue(id, autoOpenPrint = false) {
     if (autoOpenPrint) openQueuePrintModal(p.id);
     return;
   }
+  const ar = currentLang === 'ar';
+  const ok = await showCssArtConfirm(
+    ar ? 'تأكيد الإضافة للطابور' : 'Confirm Add to Queue',
+    ar
+      ? `هل تريد إضافة المريض (${p.patientName || p.nationalId}) إلى طابور الصرف؟`
+      : `Add (${p.patientName || p.nationalId}) to the Dispensing Queue?`
+  );
+  if (!ok) return;
   p.inQueue = true;
   p.queueNumber = getNextUniqueQueueNumber();
   await persistPatient(p);

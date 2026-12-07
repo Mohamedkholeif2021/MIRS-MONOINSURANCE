@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS public.mirs_patients (
   policy_start_date DATE,
   policy_end_date DATE,
   policy_beneficiary TEXT DEFAULT '',
+  policy_beneficiary_number TEXT DEFAULT '',
   policy_class TEXT DEFAULT '',
   policy_network TEXT DEFAULT '',
   policy_deductible TEXT DEFAULT '',
