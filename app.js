@@ -1548,9 +1548,10 @@ function openIaPortalWithId() {
   const features = hasExt ? `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes` : '';
 
   try {
+    const winName = hasExt ? 'MIRS_IA_PORTAL' : ('MIRS_IA_' + Date.now());
     _iaPopupRef = features
-      ? window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', 'MIRS_IA_PORTAL', features)
-      : window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', 'MIRS_IA_PORTAL');
+      ? window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', winName, features)
+      : window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', winName);
     if (_iaPopupRef && typeof _iaPopupRef.focus === 'function') {
       _iaPopupRef.focus();
     } else if (!_iaPopupRef) {
