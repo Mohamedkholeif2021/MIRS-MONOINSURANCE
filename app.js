@@ -949,7 +949,7 @@ function checkAndShowExtensionBanner() {
   const dismissedVer = localStorage.getItem('mirs_dismissed_ext_version') || '';
   const isDismissedForCurrent = dismissedVer === MIRS_REQUIRED_EXT_VERSION;
 
-  if ((isExtActive && !needsUpdate) || isDismissedForCurrent) {
+  if (isDismissedForCurrent && !needsUpdate) {
     banner.style.display = 'none';
     return;
   }
@@ -966,6 +966,15 @@ function checkAndShowExtensionBanner() {
       subEl.innerHTML = currentLang === 'ar'
         ? `نسختك الحالية (${escapeHtml(installedVer)}) قديمة. حمّل النسخة الجديدة واستبدل المجلد ثم اضغط <span class="ltr-code" style="color:#fde68a;">↻ Reload</span> في <span class="ltr-code" style="color:#fde68a;">chrome://extensions</span>.`
         : `Your installed version (${escapeHtml(installedVer)}) is outdated. Download the new zip, replace folder, and click <span class="ltr-code" style="color:#fde68a;">↻ Reload</span> in <span class="ltr-code" style="color:#fde68a;">chrome://extensions</span>.`;
+    }
+  } else if (isExtActive) {
+    if (titleEl) {
+      titleEl.textContent = currentLang === 'ar'
+        ? `✅ إضافة MIRS مفعّلة وتعمل بنجاح (v${installedVer})`
+        : `✅ MIRS Extension Active (v${installedVer})`;
+    }
+    if (subEl) {
+      subEl.textContent = t('extBannerSub');
     }
   } else {
     if (titleEl) titleEl.textContent = t('extBannerTitle');
@@ -2345,12 +2354,8 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             <span class="copy-chip-btn" onclick="copyTextToClipboard(document.getElementById('card-inv-${p.id}').value)" title="${t('btnCopy')}">📋</span>
           </span>
         </div>
-        ${(p.invoiceNumber && String(p.invoiceNumber).trim()) ? `
-        <div style="margin-top:6px; padding:4px 8px; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; display:flex; align-items:center; justify-content:center; cursor:pointer;" onclick="openInvoiceBarcodeModal('${escapeAttr(p.invoiceNumber)}', '${escapeAttr(p.patientName || '')}')" title="${currentLang === 'ar' ? 'اضغط لتكبير الباركود' : 'Click to enlarge barcode'}">
-          <svg class="inline-inv-barcode" data-inv="${escapeAttr(p.invoiceNumber)}"></svg>
-        </div>` : ''}
 
-        <!-- Box 2: Insurance Policy Company + Logo + Check Button + Top-Fixed Days Circle + Start/End Dates -->
+        <!-- Box 2: Insurance Policy Company + Logo + Check Button + Top-Fixed Days Circle + Capacity Pill + Dates -->
         <div class="mirs-policy-card-box ${pol.state}">
           <div class="mirs-policy-top-row">
             <div class="mirs-policy-left-meta">
@@ -2363,9 +2368,19 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
                 <i class="fa-solid fa-shield-halved"></i> ${t('btnCheckPolicy')}
               </button>
             </div>
-            <div class="policy-days-circle ${pol.state} ${pol.daysLeft !== null && pol.daysLeft < 28 ? 'under28' : ''}" title="${t('lblDaysUnit')}">
-              <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
-              <small>${pol.daysLeft !== null ? t('lblDaysUnit') : ''}</small>
+            <div class="mirs-policy-circle-col">
+              <div class="policy-days-circle ${pol.state} ${pol.daysLeft !== null && pol.daysLeft < 28 ? 'under28' : ''}" title="${t('lblDaysUnit')}">
+                <span>${pol.daysLeft !== null ? pol.daysLeft : '—'}</span>
+                <small>${pol.daysLeft !== null ? t('lblDaysUnit') : ''}</small>
+              </div>
+              ${(() => {
+                if (pol.daysLeft === null) return '';
+                const ar = currentLang === 'ar';
+                if (pol.daysLeft < 0) return `<span class="pol-cap-pill cap-expired">🚫 ${ar ? 'منتهية' : 'EXPIRED'}</span>`;
+                if (pol.daysLeft < 28) return `<span class="pol-cap-pill cap-1m">⏱️ ${ar ? 'شهر واحد فقط' : '1 MONTH ONLY'}</span>`;
+                if (pol.daysLeft < 56) return `<span class="pol-cap-pill cap-2m">📅 ${ar ? 'حتى شهرين' : 'UP TO 2 MONTHS'}</span>`;
+                return `<span class="pol-cap-pill cap-3m">✅ ${ar ? 'حتى 3 شهور' : 'UP TO 3 MONTHS'}</span>`;
+              })()}
             </div>
           </div>
           <div id="card-comp-sug-${p.id}" style="display:flex; flex-wrap:wrap; gap:4px;"></div>
@@ -2389,29 +2404,26 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             </div>` : ''}
         </div>
 
-        <!-- Box 3: Creative 3-Month Policy Capacity Meter (1-28d=1M, 29-56d=2M, 57+d=3M) -->
-        <div id="card-cap-${p.id}" class="card-cap-wrap">${policyAlertHtml}</div>
-
-        <!-- Box 4: Editable Dispensing Date + Auto-Recalculating Refill Date + 1M/2M/3M -->
-        <div class="refill-countdown-box">
-          <div style="font-size:0.78rem; flex:1; min-width:185px; display:flex; flex-direction:column; gap:5px;">
-            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-              <span>📅 <strong>${t('lblDispShort')}</strong></span>
-              <input type="date" id="card-disp-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.dispensingDate || ''}" onchange="recalcCardFromDisp('${p.id}')" />
+        <!-- Box 4: Side-by-Side Dispensing Date & Refill Date + Full-Width 1M/2M/3M -->
+        <div class="refill-countdown-box" style="flex-direction:column; align-items:stretch;">
+          <div class="card-refill-top-row">
+            <div class="card-refill-dates-grid">
+              <div class="card-refill-date-col">
+                <span>📅 ${t('lblDispShort')}</span>
+                <input type="date" id="card-disp-${p.id}" class="form-input" style="padding:3px 6px; font-size:0.76rem; width:100%;" value="${p.dispensingDate || ''}" onchange="recalcCardFromDisp('${p.id}')" />
+              </div>
+              <div class="card-refill-date-col">
+                <span>🔄 ${t('lblRefillShort')}</span>
+                <input type="date" id="card-refill-${p.id}" class="form-input" style="padding:3px 6px; font-size:0.76rem; width:100%;" value="${p.nextRefillDate || ''}" onchange="markCardDirty('${p.id}')" />
+                <input type="hidden" id="card-dur-${p.id}" value="${p.refillPeriod || 28}" />
+              </div>
             </div>
-            <div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-              <span>🔄 <strong>${t('lblRefillShort')}</strong></span>
-              <input type="date" id="card-refill-${p.id}" class="form-input" style="padding:2px 6px; font-size:0.78rem; width:auto;" value="${p.nextRefillDate || ''}" onchange="markCardDirty('${p.id}')" />
-              <input type="hidden" id="card-dur-${p.id}" value="${p.refillPeriod || 28}" />
-            </div>
+            <span class="refill-days-pill ${refillCd.cls}" style="flex-shrink:0;">${refillCd.label}</span>
           </div>
-          <div style="display:flex; flex-direction:column; align-items:flex-end; gap:5px;">
-            <span class="refill-days-pill ${refillCd.cls}">${refillCd.label}</span>
-            <div class="card-duration-pills" id="card-durs-${p.id}">
-              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 28 ? 'active' : ''}" data-days="28" onclick="previewCardDuration('${p.id}', 28)">${t('lblMonthsShort1')}</button>
-              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 56 ? 'active' : ''}" data-days="56" onclick="previewCardDuration('${p.id}', 56)">${t('lblMonthsShort2')}</button>
-              <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 84 ? 'active' : ''}" data-days="84" onclick="previewCardDuration('${p.id}', 84)">${t('lblMonthsShort3')}</button>
-            </div>
+          <div class="card-duration-pills full-width" id="card-durs-${p.id}">
+            <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 28 ? 'active' : ''}" data-days="28" onclick="previewCardDuration('${p.id}', 28)">${t('lblMonthsShort1')}</button>
+            <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 56 ? 'active' : ''}" data-days="56" onclick="previewCardDuration('${p.id}', 56)">${t('lblMonthsShort2')}</button>
+            <button type="button" class="card-dur-btn ${Number(p.refillPeriod) === 84 ? 'active' : ''}" data-days="84" onclick="previewCardDuration('${p.id}', 84)">${t('lblMonthsShort3')}</button>
           </div>
         </div>
 

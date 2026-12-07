@@ -560,17 +560,12 @@ body {
     grid-column: 1;
     grid-row: 3;
   }
-  .patients-grid.full-width .card-cap-wrap {
-    grid-column: 1;
-    grid-row: 4;
-  }
   .patients-grid.full-width .refill-countdown-box {
     grid-column: 2;
     grid-row: 3;
   }
   .patients-grid.full-width .card-note-row {
-    grid-column: 2;
-    grid-row: 4;
+    grid-column: 1 / -1;
   }
   .patients-grid.full-width .card-confirm-bar {
     grid-column: 1 / -1;
@@ -1808,6 +1803,76 @@ body {
   font-size: 0.8rem;
   font-weight: 900;
 }
+.mirs-policy-circle-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.pol-cap-pill {
+  font-size: 0.66rem;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 99px;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0.2px;
+}
+.pol-cap-pill.cap-1m { background: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; }
+.pol-cap-pill.cap-2m { background: #eff6ff; color: #1d4ed8; border: 1px solid #93c5fd; }
+.pol-cap-pill.cap-3m { background: #ecfdf5; color: #047857; border: 1px solid #6ee7b7; }
+.pol-cap-pill.cap-expired { background: #fee2e2; color: #991b1b; border: 1px solid #f87171; }
+
+.card-refill-top-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.card-refill-dates-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.card-refill-date-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.card-refill-date-col span {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--navy-900);
+}
+
+.card-duration-pills.full-width {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.card-duration-pills.full-width .card-dur-btn {
+  width: 100%;
+  text-align: center;
+  padding: 6px 8px;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
 .tile-count-badge {
   position: absolute;
   top: -5px;
