@@ -809,23 +809,25 @@
         <div class="card-title"><i class="fa-solid fa-scale-balanced" style="color:var(--orange-500);"></i> <span data-i18n="chiModalTitle">CHI Policy Verification &amp; Update</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('chiCompareModal')">✕</button>
       </div>
-      <div id="chiCompareBody" style="margin-bottom:10px;"></div>
-      <div class="chi-fields-grid" style="margin-bottom:12px;">
-        <div class="form-group">
-          <label class="form-label" data-i18n="chiPolicyLbl">CHI Policy #</label>
-          <input type="text" id="chiNewPolicy" class="form-input ltr-code" oninput="refreshIaCardPreview()" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" data-i18n="chiCompLbl">CHI Insurance Company</label>
-          <input type="text" id="chiNewCompany" class="form-input bidi-text" autocomplete="off" onfocus="openPremiumCompanyDropdown(this)" oninput="openPremiumCompanyDropdown(this); refreshIaCardPreview();" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" data-i18n="chiStartLbl">CHI Start Date</label>
-          <input type="date" id="chiNewStart" class="form-input" onchange="refreshIaCardPreview()" />
-        </div>
-        <div class="form-group">
-          <label class="form-label" data-i18n="chiEndLbl">CHI End Date</label>
-          <input type="date" id="chiNewEnd" class="form-input" onchange="refreshIaCardPreview()" />
+      <div class="chi-main-split">
+        <div id="chiCompareBody" class="chi-card-col"></div>
+        <div class="chi-fields-vertical">
+          <div class="form-group">
+            <label class="form-label" data-i18n="chiPolicyLbl">CHI Policy #</label>
+            <input type="text" id="chiNewPolicy" class="form-input ltr-code" oninput="refreshIaCardPreview()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="chiCompLbl">CHI Insurance Company</label>
+            <input type="text" id="chiNewCompany" class="form-input bidi-text" autocomplete="off" onfocus="openPremiumCompanyDropdown(this)" oninput="openPremiumCompanyDropdown(this); refreshIaCardPreview();" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="chiStartLbl">CHI Start Date</label>
+            <input type="date" id="chiNewStart" class="form-input" onchange="refreshIaCardPreview()" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" data-i18n="chiEndLbl">CHI End Date</label>
+            <input type="date" id="chiNewEnd" class="form-input" onchange="refreshIaCardPreview()" />
+          </div>
         </div>
       </div>
       <div class="chi-modal-actions-bar">
