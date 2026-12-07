@@ -29,27 +29,35 @@
 
   function hasPolicyResultText(txt) {
     if (!txt) return false;
-    const hasLabels =
+    const hasCore =
       (/رقم الوثيقة|Policy Number/i.test(txt)) &&
-      (/شركة التأمين|Insurance Company/i.test(txt)) &&
-      (/تاريخ الانتهاء|تاريخ الإصدار|Expiry Date|Start Date/i.test(txt));
-    if (!hasLabels) return false;
-    return /\d{3,}/.test(txt);
+      (/شركة التأمين|Insurance Company/i.test(txt));
+    if (!hasCore) return false;
+    return /\d{3,}/.test(toAsciiDigits(txt));
   }
 
   function getExpectedNationalId() {
     return new Promise((resolve) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) { settled = true; resolve(''); }
+      }, 350);
       try {
         chrome.runtime.sendMessage({ type: 'MIRS_GET_EXPECTED_ID' }, (res) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (chrome.runtime.lastError) return resolve('');
           resolve(String(res?.nationalId || '').replace(/\D/g, ''));
         });
       } catch {
-        resolve('');
+        if (!settled) { settled = true; clearTimeout(timer); resolve(''); }
       }
     });
   }
 
   function showIaToast(msg, isWarn = false) {
+    if (!document.body) return;
     let el = document.getElementById('mirs-ia-ext-toast');
     if (!el) {
       el = document.createElement('div');
@@ -113,27 +121,24 @@
     return true;
   }
 
-  async function ensureFloatingButtonAndAutoCapture() {
-    const txt = (document.body?.innerText || '').trim();
+  function renderFloatingButtonSync(txt) {
+    if (!document.body) return null;
     let btn = document.getElementById('mirs-ia-send-btn');
     if (!hasPolicyResultText(txt)) {
       if (btn) btn.style.display = 'none';
-      return;
+      return null;
     }
-
-    const expectedId = await getExpectedNationalId();
-    const resultId = extractResultNationalId(txt);
-    const isMismatch = !!(expectedId && resultId && expectedId !== resultId);
-
     if (!btn) {
       btn = document.createElement('button');
       btn.id = 'mirs-ia-send-btn';
       btn.type = 'button';
+      btn.textContent = '📋 نسخ وإرسال لـ MIRS وإغلاق التاب';
       Object.assign(btn.style, {
         position: 'fixed',
         top: '16px',
         left: '16px',
         zIndex: '2147483647',
+        background: 'linear-gradient(135deg, #ea580c, #c2410c)',
         color: '#ffffff',
         border: '2px solid #ffffff',
         borderRadius: '12px',
@@ -150,18 +155,28 @@
       });
       document.body.appendChild(btn);
     }
+    btn.style.display = 'inline-block';
+    return btn;
+  }
+
+  async function ensureFloatingButtonAndAutoCapture() {
+    const txt = (document.body?.innerText || '').trim();
+    const btn = renderFloatingButtonSync(txt);
+    if (!btn) return;
+
+    const expectedId = await getExpectedNationalId();
+    const resultId = extractResultNationalId(txt);
+    const isMismatch = !!(expectedId && resultId && expectedId !== resultId);
 
     if (isMismatch) {
       btn.textContent = `⏳ نتيجة قديمة (${resultId}) — مطلوب (${expectedId})`;
       btn.style.background = 'linear-gradient(135deg, #d97706, #b45309)';
-      btn.style.display = 'inline-block';
       showIaToast(`⏳ النتيجة المعروضة تخص هوية (${resultId}) — اضغط استعلام جديد وأدخل (${expectedId})`, true);
       return;
     }
 
     btn.textContent = '📋 نسخ وإرسال لـ MIRS وإغلاق التاب';
     btn.style.background = 'linear-gradient(135deg, #ea580c, #c2410c)';
-    btn.style.display = 'inline-block';
 
     const sig = `${resultId}|${txt.slice(0, 260)}|${txt.length}`;
     if (sig !== lastSentSignature) {
@@ -186,6 +201,7 @@
     if (!document.body) return;
     const obs = new MutationObserver(() => ensureFloatingButtonAndAutoCapture());
     obs.observe(document.body, { childList: true, subtree: true });
+    setInterval(ensureFloatingButtonAndAutoCapture, 1000);
     ensureFloatingButtonAndAutoCapture();
   };
 
