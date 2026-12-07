@@ -926,7 +926,7 @@ async function enterAuthenticatedApp() {
   setTimeout(checkAndShowExtensionBanner, 500);
 }
 
-const MIRS_REQUIRED_EXT_VERSION = '1.3.0';
+const MIRS_REQUIRED_EXT_VERSION = '1.4.0';
 
 function compareSemver(a, b) {
   const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
@@ -1536,14 +1536,14 @@ function openIaPortalWithId() {
   const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`;
 
   try {
-    _iaPopupRef = window.open('https://www.ia.gov.sa/ar/CheckHealthInsurance', 'MIRS_IA_PORTAL', features);
+    _iaPopupRef = window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', 'MIRS_IA_PORTAL', features);
     if (_iaPopupRef && typeof _iaPopupRef.focus === 'function') {
       _iaPopupRef.focus();
     } else if (!_iaPopupRef) {
-      window.open('https://www.ia.gov.sa/ar/CheckHealthInsurance', '_blank', 'noopener');
+      window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', '_blank', 'noopener');
     }
   } catch {
-    window.open('https://www.ia.gov.sa/ar/CheckHealthInsurance', '_blank', 'noopener');
+    window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', '_blank', 'noopener');
   }
 }
 

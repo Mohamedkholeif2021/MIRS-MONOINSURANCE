@@ -1,8 +1,19 @@
-let expectedIdState = { id: '', ts: 0 };
+let expectedIdState = { id: '', ts: 0, freshPending: false };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'MIRS_SET_EXPECTED_ID') {
-    expectedIdState = { id: String(msg.nationalId || '').trim(), ts: Date.now() };
+    expectedIdState = {
+      id: String(msg.nationalId || '').trim(),
+      ts: Date.now(),
+      freshPending: true
+    };
+    chrome.storage.local.set({ mirsExpectedId: expectedIdState });
+    sendResponse({ ok: true });
+    return true;
+  }
+
+  if (msg && msg.type === 'MIRS_CLEAR_FRESH_INQUIRY') {
+    expectedIdState.freshPending = false;
     chrome.storage.local.set({ mirsExpectedId: expectedIdState });
     sendResponse({ ok: true });
     return true;
@@ -10,12 +21,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg && msg.type === 'MIRS_GET_EXPECTED_ID') {
     if (expectedIdState.id && Date.now() - expectedIdState.ts < 15 * 60 * 1000) {
-      sendResponse({ nationalId: expectedIdState.id });
+      sendResponse({
+        nationalId: expectedIdState.id,
+        freshPending: !!expectedIdState.freshPending
+      });
     } else {
       chrome.storage.local.get(['mirsExpectedId'], (res) => {
         const st = res?.mirsExpectedId;
         const valid = st && st.id && (Date.now() - (st.ts || 0) < 15 * 60 * 1000);
-        sendResponse({ nationalId: valid ? st.id : '' });
+        sendResponse({
+          nationalId: valid ? st.id : '',
+          freshPending: valid ? !!st.freshPending : false
+        });
       });
     }
     return true;

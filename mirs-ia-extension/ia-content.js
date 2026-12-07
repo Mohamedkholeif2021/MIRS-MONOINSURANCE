@@ -3,6 +3,7 @@
   window.__mirsIaContentLoaded = true;
 
   let lastSentSignature = '';
+  let resetClickedThisLoad = false;
 
   function getPageText() {
     return String(document.body?.innerText || document.body?.textContent || '').trim();
@@ -31,20 +32,17 @@
   }
 
   function extractResultNationalId(txt) {
-    return (
-      pickLabeledDigits(txt, ['رقم الهوية', 'Identity Number', 'National ID']) ||
-      pickLabeledDigits(txt, ['رقم المستفيد', 'Beneficiary Number'])
-    );
+    return pickLabeledDigits(txt, ['رقم الهوية', 'Identity Number', 'National ID']);
   }
 
   function isResultIdMismatch(txt, expectedId) {
     if (!expectedId) return false;
+    // Only compare against actual National ID ("رقم الهوية" / "Identity Number" / "National ID"), NEVER "رقم المستفيد"
     const hawiyaId = pickLabeledDigits(txt, ['رقم الهوية', 'Identity Number', 'National ID']);
-    const benefId = pickLabeledDigits(txt, ['رقم المستفيد', 'Beneficiary Number']);
-    if (hawiyaId && hawiyaId === expectedId) return false;
-    if (benefId && benefId === expectedId) return false;
+    if (!hawiyaId) return false;
+    if (hawiyaId === expectedId) return false;
     if (toAsciiDigits(txt).includes(expectedId)) return false;
-    return !!(hawiyaId || benefId);
+    return true;
   }
 
   function hasPolicyResultText(txt) {
@@ -56,24 +54,40 @@
     return /\d{3,}/.test(toAsciiDigits(txt));
   }
 
-  function getExpectedNationalId() {
+  function getExpectedState() {
     return new Promise((resolve) => {
       let settled = false;
       const timer = setTimeout(() => {
-        if (!settled) { settled = true; resolve(''); }
+        if (!settled) { settled = true; resolve({ nationalId: '', freshPending: false }); }
       }, 300);
       try {
         chrome.runtime.sendMessage({ type: 'MIRS_GET_EXPECTED_ID' }, (res) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
-          if (chrome.runtime.lastError) return resolve('');
-          resolve(String(res?.nationalId || '').replace(/\D/g, ''));
+          if (chrome.runtime.lastError) return resolve({ nationalId: '', freshPending: false });
+          resolve({
+            nationalId: String(res?.nationalId || '').replace(/\D/g, ''),
+            freshPending: !!res?.freshPending
+          });
         });
       } catch {
-        if (!settled) { settled = true; clearTimeout(timer); resolve(''); }
+        if (!settled) { settled = true; clearTimeout(timer); resolve({ nationalId: '', freshPending: false }); }
       }
     });
+  }
+
+  function clearFreshInquiryFlag() {
+    try { chrome.runtime.sendMessage({ type: 'MIRS_CLEAR_FRESH_INQUIRY' }); } catch {}
+  }
+
+  function findNewInquiryButton() {
+    const candidates = Array.from(document.querySelectorAll('button, a'));
+    return candidates.find(el => {
+      if (el.id === 'mirs-ia-send-btn') return false;
+      const t = (el.innerText || el.textContent || '').trim();
+      return /^(استعلام جديد|New Inquiry|New Search)$/i.test(t) || /استعلام جديد|New Inquiry/i.test(t);
+    }) || null;
   }
 
   function showIaToast(msg, isWarn = false) {
@@ -112,7 +126,7 @@
     const fullText = getPageText();
     if (!hasPolicyResultText(fullText)) return false;
 
-    const expectedId = await getExpectedNationalId();
+    const { nationalId: expectedId } = await getExpectedState();
     const resultId = extractResultNationalId(fullText);
 
     if (isResultIdMismatch(fullText, expectedId)) {
@@ -189,10 +203,29 @@
 
   async function ensureFloatingButtonAndAutoCapture() {
     const txt = getPageText();
+    const { nationalId: expectedId, freshPending } = await getExpectedState();
+
+    // If freshly opened from MIRS and an old result is cached on screen, auto-click "استعلام جديد" / "New Inquiry"
+    if (freshPending && !resetClickedThisLoad) {
+      if (hasPolicyResultText(txt)) {
+        const newBtn = findNewInquiryButton();
+        if (newBtn) {
+          resetClickedThisLoad = true;
+          try { sessionStorage.clear(); } catch {}
+          clearFreshInquiryFlag();
+          newBtn.click();
+          showIaToast('🔄 تم تجهيز استعلام جديد تلقائياً — الصق الهوية الآن', false);
+          return;
+        }
+      } else {
+        // Fresh input form is already visible
+        clearFreshInquiryFlag();
+      }
+    }
+
     const btn = renderFloatingButtonSync(txt);
     if (!btn) return;
 
-    const expectedId = await getExpectedNationalId();
     const resultId = extractResultNationalId(txt);
     const isMismatch = isResultIdMismatch(txt, expectedId);
 
