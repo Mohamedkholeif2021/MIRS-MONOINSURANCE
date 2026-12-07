@@ -2337,7 +2337,7 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
         </div>` : ''}
 
         <!-- Box 2: Insurance Policy Company + Logo + Check Button + Start/End Date Boxes -->
-        <div class="policy-banner ${pol.state}" style="align-items:center;">
+        <div class="mirs-policy-card-box ${pol.state}" style="align-items:center;">
           <div style="flex:1; min-width:0;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               ${getInsuranceCompanyLogoHtml(p.insuranceCompany, 26)}
