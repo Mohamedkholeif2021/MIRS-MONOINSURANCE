@@ -3,8 +3,10 @@
   window.__mirsBridgeLoaded = true;
 
   try {
+    const ver = chrome.runtime?.getManifest?.()?.version || '1.2.0';
     document.documentElement.dataset.mirsExtActive = '1';
-    window.dispatchEvent(new CustomEvent('MIRS_EXT_READY'));
+    document.documentElement.dataset.mirsExtVersion = ver;
+    window.dispatchEvent(new CustomEvent('MIRS_EXT_READY', { detail: { version: ver } }));
   } catch {}
 
   window.addEventListener('message', (event) => {

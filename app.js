@@ -924,29 +924,65 @@ async function enterAuthenticatedApp() {
   setTimeout(checkAndShowExtensionBanner, 500);
 }
 
+const MIRS_REQUIRED_EXT_VERSION = '1.2.0';
+
+function compareSemver(a, b) {
+  const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '0').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
 function checkAndShowExtensionBanner() {
   const banner = document.getElementById('mirsExtBanner');
   if (!banner) return;
   const isExtActive = document.documentElement.dataset.mirsExtActive === '1';
-  const isHiddenPref = localStorage.getItem('mirs_hide_ext_banner') === '1';
-  if (isExtActive || isHiddenPref) {
+  const installedVer = document.documentElement.dataset.mirsExtVersion || '0.0.0';
+  const needsUpdate = isExtActive && compareSemver(installedVer, MIRS_REQUIRED_EXT_VERSION) < 0;
+  const dismissedVer = localStorage.getItem('mirs_dismissed_ext_version') || '';
+  const isDismissedForCurrent = dismissedVer === MIRS_REQUIRED_EXT_VERSION;
+
+  if ((isExtActive && !needsUpdate) || isDismissedForCurrent) {
     banner.style.display = 'none';
     return;
   }
+
+  const titleEl = banner.querySelector('.mirs-ext-title');
+  const subEl = banner.querySelector('.mirs-ext-sub');
+  if (needsUpdate) {
+    if (titleEl) {
+      titleEl.textContent = currentLang === 'ar'
+        ? `تحديث جديد متاح لإضافة MIRS (v${MIRS_REQUIRED_EXT_VERSION})`
+        : `New Update Available for MIRS Extension (v${MIRS_REQUIRED_EXT_VERSION})`;
+    }
+    if (subEl) {
+      subEl.innerHTML = currentLang === 'ar'
+        ? `نسختك الحالية (${escapeHtml(installedVer)}) قديمة. حمّل النسخة الجديدة واستبدل المجلد ثم اضغط <span class="ltr-code" style="color:#fde68a;">↻ Reload</span> في <span class="ltr-code" style="color:#fde68a;">chrome://extensions</span>.`
+        : `Your installed version (${escapeHtml(installedVer)}) is outdated. Download the new zip, replace folder, and click <span class="ltr-code" style="color:#fde68a;">↻ Reload</span> in <span class="ltr-code" style="color:#fde68a;">chrome://extensions</span>.`;
+    }
+  } else {
+    if (titleEl) titleEl.textContent = t('extBannerTitle');
+    if (subEl) subEl.textContent = t('extBannerSub');
+  }
+
   banner.style.display = 'flex';
 }
 
 function dismissExtBanner(permanent = false) {
   if (permanent) {
-    localStorage.setItem('mirs_hide_ext_banner', '1');
+    localStorage.setItem('mirs_dismissed_ext_version', MIRS_REQUIRED_EXT_VERSION);
   }
   const banner = document.getElementById('mirsExtBanner');
   if (banner) banner.style.display = 'none';
 }
 
 window.addEventListener('MIRS_EXT_READY', () => {
-  const banner = document.getElementById('mirsExtBanner');
-  if (banner) banner.style.display = 'none';
+  checkAndShowExtensionBanner();
 });
 
 function handleLogout() {
