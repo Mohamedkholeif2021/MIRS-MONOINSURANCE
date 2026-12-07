@@ -926,7 +926,7 @@ async function enterAuthenticatedApp() {
   setTimeout(checkAndShowExtensionBanner, 500);
 }
 
-const MIRS_REQUIRED_EXT_VERSION = '1.2.0';
+const MIRS_REQUIRED_EXT_VERSION = '1.3.0';
 
 function compareSemver(a, b) {
   const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
@@ -1666,7 +1666,7 @@ function parseIaPortalText(rawText) {
   const company = typeof normalizeInsuranceCompanyName === 'function' ? normalizeInsuranceCompanyName(rawCompany) : rawCompany;
   const policyNumber = pickAfter(['رقم الوثيقة', 'Policy Number', 'Policy #']);
   const beneficiaryType = pickAfter(['نوع المستفيد', 'Beneficiary Type']);
-  const nationalId = pickAfter(['رقم المستفيد', 'Identity Number', 'National ID']);
+  const nationalId = pickAfter(['رقم الهوية', 'Identity Number', 'National ID', 'رقم المستفيد']);
   const className = pickAfter(['اسم الفئة', 'Class Name', 'Class']);
   const networkNum = pickAfter(['رقم الشبكة', 'Network Number', 'Network']);
   const deductible = pickAfter(['نسبة التحمل', 'Deductible']);

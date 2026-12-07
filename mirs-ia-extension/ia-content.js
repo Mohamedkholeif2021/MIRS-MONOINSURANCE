@@ -4,15 +4,18 @@
 
   let lastSentSignature = '';
 
+  function getPageText() {
+    return String(document.body?.innerText || document.body?.textContent || '').trim();
+  }
+
   function toAsciiDigits(str) {
     return String(str || '')
       .replace(/[\u0660-\u0669]/g, ch => String(ch.charCodeAt(0) - 0x0660))
       .replace(/[\u06F0-\u06F9]/g, ch => String(ch.charCodeAt(0) - 0x06F0));
   }
 
-  function extractResultNationalId(txt) {
+  function pickLabeledDigits(txt, labels) {
     const lines = toAsciiDigits(txt).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    const labels = ['رقم المستفيد', 'رقم الهوية', 'Identity Number', 'National ID'];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       for (const lbl of labels) {
@@ -25,6 +28,23 @@
       }
     }
     return '';
+  }
+
+  function extractResultNationalId(txt) {
+    return (
+      pickLabeledDigits(txt, ['رقم الهوية', 'Identity Number', 'National ID']) ||
+      pickLabeledDigits(txt, ['رقم المستفيد', 'Beneficiary Number'])
+    );
+  }
+
+  function isResultIdMismatch(txt, expectedId) {
+    if (!expectedId) return false;
+    const hawiyaId = pickLabeledDigits(txt, ['رقم الهوية', 'Identity Number', 'National ID']);
+    const benefId = pickLabeledDigits(txt, ['رقم المستفيد', 'Beneficiary Number']);
+    if (hawiyaId && hawiyaId === expectedId) return false;
+    if (benefId && benefId === expectedId) return false;
+    if (toAsciiDigits(txt).includes(expectedId)) return false;
+    return !!(hawiyaId || benefId);
   }
 
   function hasPolicyResultText(txt) {
@@ -41,7 +61,7 @@
       let settled = false;
       const timer = setTimeout(() => {
         if (!settled) { settled = true; resolve(''); }
-      }, 350);
+      }, 300);
       try {
         chrome.runtime.sendMessage({ type: 'MIRS_GET_EXPECTED_ID' }, (res) => {
           if (settled) return;
@@ -64,15 +84,18 @@
       el.id = 'mirs-ia-ext-toast';
       Object.assign(el.style, {
         position: 'fixed',
-        bottom: '20px',
-        left: '20px',
+        top: '14px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        maxWidth: '92vw',
         zIndex: '2147483647',
         color: '#ffffff',
-        padding: '12px 18px',
+        padding: '10px 16px',
         borderRadius: '12px',
         fontFamily: 'Cairo, Segoe UI, sans-serif',
         fontWeight: '800',
-        fontSize: '14px',
+        fontSize: '13px',
+        textAlign: 'center',
         boxShadow: '0 10px 25px rgba(0,0,0,0.28)'
       });
       document.body.appendChild(el);
@@ -86,13 +109,13 @@
   }
 
   async function captureAndSendToMirs(closeAfter = true, forceManual = false) {
-    const fullText = (document.body?.innerText || '').trim();
+    const fullText = getPageText();
     if (!hasPolicyResultText(fullText)) return false;
 
     const expectedId = await getExpectedNationalId();
     const resultId = extractResultNationalId(fullText);
 
-    if (expectedId && resultId && expectedId !== resultId) {
+    if (isResultIdMismatch(fullText, expectedId)) {
       showIaToast(
         `⏳ النتيجة المعروضة تخص هوية (${resultId}) — في انتظار الاستعلام عن الهوية المطلوبة (${expectedId})`,
         true
@@ -116,7 +139,7 @@
     if (closeAfter) {
       setTimeout(() => {
         try { window.close(); } catch {}
-      }, 280);
+      }, 250);
     }
     return true;
   }
@@ -135,19 +158,24 @@
       btn.textContent = '📋 نسخ وإرسال لـ MIRS وإغلاق التاب';
       Object.assign(btn.style, {
         position: 'fixed',
-        top: '16px',
-        left: '16px',
+        bottom: '18px',
+        left: '50%',
+        transform: 'translateX(-50%)',
+        maxWidth: '92vw',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
         zIndex: '2147483647',
         background: 'linear-gradient(135deg, #ea580c, #c2410c)',
         color: '#ffffff',
         border: '2px solid #ffffff',
-        borderRadius: '12px',
-        padding: '10px 16px',
+        borderRadius: '999px',
+        padding: '11px 18px',
         fontFamily: 'Cairo, Segoe UI, sans-serif',
         fontWeight: '900',
         fontSize: '14px',
         cursor: 'pointer',
-        boxShadow: '0 8px 22px rgba(0, 0, 0, 0.35)'
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.38)'
       });
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -160,13 +188,13 @@
   }
 
   async function ensureFloatingButtonAndAutoCapture() {
-    const txt = (document.body?.innerText || '').trim();
+    const txt = getPageText();
     const btn = renderFloatingButtonSync(txt);
     if (!btn) return;
 
     const expectedId = await getExpectedNationalId();
     const resultId = extractResultNationalId(txt);
-    const isMismatch = !!(expectedId && resultId && expectedId !== resultId);
+    const isMismatch = isResultIdMismatch(txt, expectedId);
 
     if (isMismatch) {
       btn.textContent = `⏳ نتيجة قديمة (${resultId}) — مطلوب (${expectedId})`;
@@ -183,7 +211,7 @@
       lastSentSignature = sig;
       setTimeout(() => {
         captureAndSendToMirs(true, false);
-      }, 350);
+      }, 220);
     }
   }
 
@@ -191,7 +219,7 @@
     if (e.target && e.target.closest('button, a, input, select, textarea') && e.target.id !== 'mirs-ia-send-btn') {
       return;
     }
-    const txt = document.body?.innerText || '';
+    const txt = getPageText();
     if (hasPolicyResultText(txt)) {
       captureAndSendToMirs(true, false);
     }
@@ -201,7 +229,9 @@
     if (!document.body) return;
     const obs = new MutationObserver(() => ensureFloatingButtonAndAutoCapture());
     obs.observe(document.body, { childList: true, subtree: true });
-    setInterval(ensureFloatingButtonAndAutoCapture, 1000);
+    setInterval(ensureFloatingButtonAndAutoCapture, 250);
+    window.addEventListener('pageshow', ensureFloatingButtonAndAutoCapture);
+    document.addEventListener('visibilitychange', ensureFloatingButtonAndAutoCapture);
     ensureFloatingButtonAndAutoCapture();
   };
 
