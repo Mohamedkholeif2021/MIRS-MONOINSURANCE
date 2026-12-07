@@ -246,7 +246,7 @@ const I18N = {
     extBannerTitle: 'Install MIRS IA Portal Auto-Sync Extension',
     extBannerSub: 'Download to auto-copy insurance results, fill MIRS automatically, and close the IA tab. (chrome://extensions → Developer mode → Load unpacked)',
     extBtnDownload: 'Download Extension (.zip)',
-    extBtnBookmarklet: '📌 Drag to Bookmarks (No Download)',
+    extBtnBookmarklet: '📌 MIRS Copy (Drag to Bookmarks)',
     extBtnNever: "Don't show again",
     lbTitle: 'Product Image',
     lbZoomOut: '➖ Zoom Out',
@@ -515,7 +515,7 @@ const I18N = {
     extBannerTitle: 'تفعيل إضافة MIRS للنسخ التلقائي من هيئة التأمين',
     extBannerSub: 'حمّل الإضافة لتنسخ نتيجة التأمين وتعبّئها في المنصة وتُغلق صفحة الهيئة تلقائياً. (chrome://extensions ← Developer mode ← Load unpacked)',
     extBtnDownload: 'تحميل الإضافة (.zip)',
-    extBtnBookmarklet: '📌 اسحبني للمفضلة (بديل بدون تحميل)',
+    extBtnBookmarklet: '📌 MIRS Copy (اسحبني للمفضلة)',
     extBtnNever: 'لا تظهر مرة أخرى',
     lbTitle: 'صورة الصنف',
     lbZoomOut: '➖ تصغير',
@@ -1531,21 +1531,24 @@ function openIaPortalWithId() {
     copyTextToClipboard(id);
     showToast(currentLang === 'ar' ? `📋 تم نسخ الهوية (${id}) — الصقها في نافذة هيئة التأمين` : `📋 Copied ID (${id}) — paste in IA Portal`);
   }
+  const hasExt = document.documentElement.dataset.mirsExtActive === '1';
   const w = Math.min(920, Math.floor((window.screen?.availWidth || 1200) * 0.65));
   const h = Math.min(780, Math.floor((window.screen?.availHeight || 900) * 0.85));
   const left = Math.max(0, Math.floor(((window.screen?.availWidth || 1200) - w) / 2));
   const top = Math.max(0, Math.floor(((window.screen?.availHeight || 900) - h) / 2));
-  const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`;
+  const features = hasExt ? `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes` : '';
 
   try {
-    _iaPopupRef = window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', 'MIRS_IA_PORTAL', features);
+    _iaPopupRef = features
+      ? window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', 'MIRS_IA_PORTAL', features)
+      : window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', 'MIRS_IA_PORTAL');
     if (_iaPopupRef && typeof _iaPopupRef.focus === 'function') {
       _iaPopupRef.focus();
     } else if (!_iaPopupRef) {
-      window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', '_blank', 'noopener');
+      window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', '_blank');
     }
   } catch {
-    window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', '_blank', 'noopener');
+    window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', '_blank');
   }
 }
 
@@ -1570,7 +1573,7 @@ function buildIaPolicyCardHtml({ company, policyNumber, nationalId, beneficiaryT
           <div class="ia-info-item"><small>${ar ? 'رقم الشبكة' : 'Network #'}</small><strong class="ltr-code">${escapeHtml(networkNum || '—')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'نوع المستفيد' : 'Beneficiary'}</small><strong>${escapeHtml(beneficiaryType || 'Primary')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'نسبة التحمل' : 'Deductible'}</small><strong>${escapeHtml(deductible || '—')}</strong></div>
-          <div class="ia-info-item"><small>${ar ? 'رقم المستفيد' : 'Beneficiary #'}</small><strong class="ltr-code">${escapeHtml(beneficiaryNumber || nationalId || '—')}</strong></div>
+          <div class="ia-info-item"><small>${ar ? 'رقم المستفيد' : 'Beneficiary #'}</small><strong class="ltr-code">${escapeHtml(beneficiaryNumber || '—')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'رقم الهوية' : 'National ID'}</small><strong class="ltr-code">${escapeHtml(nationalId || '—')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'الحد الأقصى' : 'Max Limit'}</small><strong>${escapeHtml(maxLimit || '—')}</strong></div>
           <div class="ia-info-item"><small>${ar ? 'اسم الفئة' : 'Class'}</small><strong>${escapeHtml(className || '—')}</strong></div>
