@@ -246,6 +246,7 @@ const I18N = {
     extBannerTitle: 'Install MIRS IA Portal Auto-Sync Extension',
     extBannerSub: 'Download to auto-copy insurance results, fill MIRS automatically, and close the IA tab. (chrome://extensions → Developer mode → Load unpacked)',
     extBtnDownload: 'Download Extension (.zip)',
+    extBtnBookmarklet: '📌 Drag to Bookmarks (No Download)',
     extBtnNever: "Don't show again",
     lbTitle: 'Product Image',
     lbZoomOut: '➖ Zoom Out',
@@ -514,6 +515,7 @@ const I18N = {
     extBannerTitle: 'تفعيل إضافة MIRS للنسخ التلقائي من هيئة التأمين',
     extBannerSub: 'حمّل الإضافة لتنسخ نتيجة التأمين وتعبّئها في المنصة وتُغلق صفحة الهيئة تلقائياً. (chrome://extensions ← Developer mode ← Load unpacked)',
     extBtnDownload: 'تحميل الإضافة (.zip)',
+    extBtnBookmarklet: '📌 اسحبني للمفضلة (بديل بدون تحميل)',
     extBtnNever: 'لا تظهر مرة أخرى',
     lbTitle: 'صورة الصنف',
     lbZoomOut: '➖ تصغير',
@@ -970,7 +972,16 @@ function checkAndShowExtensionBanner() {
     if (subEl) subEl.textContent = t('extBannerSub');
   }
 
+  initMirsBookmarklet();
   banner.style.display = 'flex';
+}
+
+function initMirsBookmarklet() {
+  const link = document.getElementById('mirsBookmarkletLink');
+  if (!link || link.dataset.ready === '1') return;
+  const code = "(function(){var t=(document.body&&document.body.innerText||'').trim();if(!/رقم الوثيقة|Policy Number/i.test(t)||!/شركة التأمين|Insurance Company/i.test(t)){alert('افتح نتيجة الاستعلام على صفحة هيئة التأمين أولاً');return;}var done=function(){setTimeout(function(){try{window.close();}catch(e){}},150);};if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(done).catch(function(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');}catch(e){}a.remove();done();});}else{var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();try{document.execCommand('copy');}catch(e){}a.remove();done();}})();";
+  link.setAttribute('href', 'javascript:' + code);
+  link.dataset.ready = '1';
 }
 
 function dismissExtBanner(permanent = false) {
@@ -1754,7 +1765,10 @@ window.addEventListener('message', (event) => {
         nationalId: parsed.nationalId || chiActiveNationalId || ''
       }, true, currentLang === 'ar' ? 'تم استلام بيانات الوثيقة تلقائياً من بوابة هيئة التأمين:' : 'Received policy details automatically from IA Portal:');
     }
-    applyParsedIaTextToModal(event.data.text, true);
+    const ok = applyParsedIaTextToModal(event.data.text, true);
+    if (ok) {
+      applyChiPolicyUpdate({ keepOpen: true });
+    }
     try { if (_iaPopupRef && !_iaPopupRef.closed) _iaPopupRef.close(); } catch {}
     try { window.focus(); } catch {}
   }
@@ -1771,22 +1785,16 @@ window.addEventListener('focus', async () => {
     if (clip.includes('رقم الوثيقة') || clip.includes('شركة التأمين') || clip.includes('Policy Number')) {
       _lastAutoClip = clip;
       const parsed = parseIaPortalText(clip);
-      if (parsed.company || parsed.policyNumber || parsed.endDate) {
-        if (parsed.policyNumber) document.getElementById('chiNewPolicy').value = parsed.policyNumber;
-        if (parsed.company) document.getElementById('chiNewCompany').value = parsed.company;
-        if (parsed.startDate) document.getElementById('chiNewStart').value = parsed.startDate;
-        if (parsed.endDate) document.getElementById('chiNewEnd').value = parsed.endDate;
-        if (parsed.nationalId) chiActiveNationalId = parsed.nationalId;
-        chiActiveExtraMeta = {
-          beneficiaryType: parsed.beneficiaryType || chiActiveExtraMeta.beneficiaryType || 'Primary',
-          className: parsed.className || chiActiveExtraMeta.className || '—',
-          networkNum: parsed.networkNum || chiActiveExtraMeta.networkNum || '—',
-          deductible: parsed.deductible || chiActiveExtraMeta.deductible || '—',
-          maxLimit: parsed.maxLimit || chiActiveExtraMeta.maxLimit || '—',
-          uploadDate: parsed.uploadDate || chiActiveExtraMeta.uploadDate || ''
-        };
-        refreshIaCardPreview();
-        showToast(currentLang === 'ar' ? '⚡ تم التقاط نتيجة التأمين تلقائياً من الحافظة!' : '⚡ Auto-filled IA result from clipboard!');
+      const expectedId = String(chiActiveNationalId || '').replace(/\D/g, '');
+      const incomingId = String(parsed.nationalId || '').replace(/\D/g, '');
+      if (chiTargetPatientId && expectedId && incomingId && expectedId !== incomingId) {
+        showToast(currentLang === 'ar'
+          ? `⚠️ النتيجة في الحافظة تخص هوية أخرى (${incomingId}) — المطلوب (${expectedId})`
+          : `⚠️ Clipboard result is for different ID (${incomingId}) — expected (${expectedId})`);
+        return;
+      }
+      if (applyParsedIaTextToModal(clip, true)) {
+        applyChiPolicyUpdate({ keepOpen: true });
       }
     }
   } catch {}
@@ -1846,9 +1854,10 @@ function openChiCompareModal(chiData, isManualOrBlocked = false, reason = '', ta
   document.getElementById('chiCompareModal').classList.add('open');
 }
 
-async function applyChiPolicyUpdate() {
+async function applyChiPolicyUpdate(opts = {}) {
+  const keepOpen = !!(opts && opts.keepOpen);
   const newPol = document.getElementById('chiNewPolicy').value.trim();
-  const newComp = document.getElementById('chiNewCompany').value.trim();
+  const newComp = normalizeInsuranceCompanyName(document.getElementById('chiNewCompany').value.trim());
   const newStart = document.getElementById('chiNewStart').value;
   const newEnd = document.getElementById('chiNewEnd').value;
 
@@ -1869,7 +1878,7 @@ async function applyChiPolicyUpdate() {
       markCardPolicyUpdatedGlow(p.id);
       refreshAllViews();
     }
-    chiTargetPatientId = null;
+    if (!keepOpen) chiTargetPatientId = null;
   } else {
     document.getElementById('policyNumber').value = newPol;
     document.getElementById('insuranceCompany').value = newComp;
@@ -1878,8 +1887,12 @@ async function applyChiPolicyUpdate() {
     window._pendingFormPolicyMeta = { ...chiActiveExtraMeta };
     updatePolicyStatusPreview();
   }
-  closeModal('chiCompareModal');
-  showToast('✅ Policy data updated');
+  if (!keepOpen) {
+    closeModal('chiCompareModal');
+    showToast(currentLang === 'ar' ? '✅ تم تحديث بيانات البوليصة' : '✅ Policy data updated');
+  } else {
+    showToast(currentLang === 'ar' ? '✅ تم استلام وحفظ بيانات البوليصة تلقائياً!' : '✅ Policy data auto-saved!');
+  }
 }
 
 function getPolicyStatus(startDate, endDate) {

@@ -170,6 +170,9 @@
         <a href="mirs-ia-extension.zip" download="mirs-ia-extension.zip" class="btn btn-sm btn-orange" style="text-decoration:none;">
           <i class="fa-solid fa-download"></i> <span data-i18n="extBtnDownload">تحميل الإضافة (.zip)</span>
         </a>
+        <a id="mirsBookmarkletLink" href="#" draggable="true" class="btn btn-sm btn-emerald" style="text-decoration:none; cursor:grab;" onclick="event.preventDefault(); showToast(currentLang === 'ar' ? '📌 اسحب هذا الزر وأفلته في شريط المفضلة (Bookmarks Bar) أعلى المتصفح!' : '📌 Drag and drop this button onto your browser Bookmarks Bar!');" title="Drag to Bookmarks Bar">
+          <i class="fa-solid fa-bookmark"></i> <span data-i18n="extBtnBookmarklet">📌 اسحبني للمفضلة (بديل بدون تحميل)</span>
+        </a>
         <button type="button" class="btn btn-sm btn-outline" style="background:rgba(255,255,255,0.12); color:#fff; border-color:rgba(255,255,255,0.3);" onclick="dismissExtBanner(true)" data-i18n="extBtnNever">
           لا تظهر مرة أخرى
         </button>
@@ -801,13 +804,13 @@
 
   <!-- ==================== MODAL: CHI Policy Compare & Update ==================== -->
   <div id="chiCompareModal" class="mirs-modal-backdrop">
-    <div class="mirs-modal wide" style="max-width:780px;">
-      <div class="card-header">
+    <div class="mirs-modal wide chi-compare-modal-shell">
+      <div class="card-header" style="margin-bottom:10px; padding-bottom:8px;">
         <div class="card-title"><i class="fa-solid fa-scale-balanced" style="color:var(--orange-500);"></i> <span data-i18n="chiModalTitle">CHI Policy Verification &amp; Update</span></div>
         <button class="btn btn-sm btn-outline" onclick="closeModal('chiCompareModal')">✕</button>
       </div>
-      <div id="chiCompareBody" style="margin-bottom:14px;"></div>
-      <div class="form-grid" style="margin-bottom:14px;">
+      <div id="chiCompareBody" style="margin-bottom:10px;"></div>
+      <div class="chi-fields-grid" style="margin-bottom:12px;">
         <div class="form-group">
           <label class="form-label" data-i18n="chiPolicyLbl">CHI Policy #</label>
           <input type="text" id="chiNewPolicy" class="form-input ltr-code" oninput="refreshIaCardPreview()" />
@@ -825,7 +828,7 @@
           <input type="date" id="chiNewEnd" class="form-input" onchange="refreshIaCardPreview()" />
         </div>
       </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <div class="chi-modal-actions-bar">
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-emerald" onclick="openIaPortalWithId()">
             <i class="fa-solid fa-arrow-up-right-from-square"></i> <span data-i18n="btnOpenIaPortal">فتح بوابة هيئة التأمين (نسخ الهوية)</span>
@@ -834,7 +837,7 @@
             <i class="fa-solid fa-paste"></i> <span data-i18n="btnSmartPasteIa">لصق ذكي من النتيجة</span>
           </button>
         </div>
-        <div style="display:flex; gap:8px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-outline" onclick="closeModal('chiCompareModal')" data-i18n="chiKeepBtn">Keep Current</button>
           <button class="btn btn-orange" onclick="applyChiPolicyUpdate()" data-i18n="chiUpdateBtn">Update Policy Data</button>
         </div>
