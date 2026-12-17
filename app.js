@@ -58,6 +58,7 @@ const I18N = {
     filterBlocked: '⛔ Blocked',
     btnDueToQueue: 'Send Due Today to Queue',
     btnClearFilters: 'Reset Filters',
+    btnDeleteAllAcute: 'Delete All-Acute',
     formNewTitle: 'New Insurance Approval & Refill',
     btnResetForm: 'Clear Form',
     policySectionTitle: 'Policy & Coverage Verification',
@@ -327,6 +328,7 @@ const I18N = {
     filterBlocked: '⛔ محظور',
     btnDueToQueue: 'تحويل مستحقي اليوم للطابور',
     btnClearFilters: 'مسح الفلاتر',
+    btnDeleteAllAcute: 'مسح فواتير الـ Acute',
     formNewTitle: 'تسجيل موافقة تأمين و Refill جديدة',
     btnResetForm: 'تفريغ النموذج',
     policySectionTitle: 'بيانات البوليصة والتحقق',
@@ -2941,6 +2943,42 @@ async function deletePatient(id) {
   await removePatientFromStorage(id);
   refreshAllViews();
   showToast('🗑️ تم الحذف بنجاح');
+}
+
+async function deleteAllAcutePatients() {
+  const ar = currentLang === 'ar';
+  const acutePatients = (patients || []).filter(p => {
+    const info = typeof analyzeDrugsAcute === 'function' ? analyzeDrugsAcute(p.drugsList || []) : { allAcute: false };
+    return info.allAcute;
+  });
+
+  if (!acutePatients.length) {
+    showToast(ar ? 'لا توجد فواتير كل أدويتها Acute حالياً' : 'No 100% Acute invoices found in current data.');
+    return;
+  }
+
+  const ok = await showCssArtConfirm(
+    ar ? 'مسح فواتير الـ Acute' : 'Delete All-Acute Invoices',
+    ar
+      ? `سيتم حذف ${acutePatients.length} فاتورة/سجل كل أدويتها Acute نهائياً من البيانات.\nهل أنت متأكد من المتابعة؟`
+      : `Permanently delete ${acutePatients.length} invoice(s) whose drugs are 100% Acute?\nThis action cannot be undone.`
+  );
+  if (!ok) return;
+
+  const ids = acutePatients.map(p => p.id).filter(Boolean);
+  const idSet = new Set(ids);
+  patients = patients.filter(p => !idSet.has(p.id));
+
+  if (supabaseClient && ids.length) {
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      const { error } = await supabaseClient.from('mirs_patients').delete().in('id', chunk);
+      if (error) console.error('Bulk delete all-acute error:', error);
+    }
+  }
+
+  refreshAllViews();
+  showToast(ar ? `🗑️ تم مسح ${ids.length} فاتورة Acute بنجاح` : `🗑️ Deleted ${ids.length} all-acute invoice(s)`);
 }
 
 // ==================== 9. Dispensing Queue & History ====================
@@ -6194,6 +6232,19 @@ function searchAcuteDrugsCatalog(q) {
   }).join('');
 }
 
+function openAcuteImageLightbox(idx) {
+  const gallery = window._lbGalleries?.acute || [];
+  const item = gallery[idx];
+  const thumbImg = document.querySelector(`#acute-thumb-${idx} img`);
+  const url = thumbImg?.currentSrc || thumbImg?.src || item?.url || '';
+  if (!url) return;
+  openImageLightbox(url, item?.name || 'Product', {
+    galleryKey: 'acute',
+    index: idx,
+    qty: 1
+  });
+}
+
 function renderAcuteTab() {
   const listEl = document.getElementById('acuteCodesList');
   const chk = document.getElementById('acuteAutoSkipImport');
@@ -6206,6 +6257,14 @@ function renderAcuteTab() {
     return;
   }
 
+  window._lbGalleries = window._lbGalleries || {};
+  window._lbGalleries.acute = codes.map(code => {
+    const meta = resolveProductMeta(code);
+    const img = formatAlDawaaMediaUrl(meta.imageUrl || '');
+    const name = meta.name || `Drug Code ${code}`;
+    return { url: img, name: `${name} (${code})`, qty: 1 };
+  });
+
   listEl.innerHTML = codes.map((code, idx) => {
     const meta = resolveProductMeta(code);
     const img = formatAlDawaaMediaUrl(meta.imageUrl || '');
@@ -6213,7 +6272,7 @@ function renderAcuteTab() {
     return `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px; border-radius:12px; background:#fff1f2; border:1.5px solid #fecaca;">
         <div style="display:flex; align-items:center; gap:8px; min-width:0;">
-          <div id="acute-thumb-${idx}" class="product-thumb-box" style="width:42px; height:42px; flex-shrink:0; background:#fff;">
+          <div id="acute-thumb-${idx}" class="product-thumb-box" style="width:42px; height:42px; flex-shrink:0; background:#fff; ${img ? 'cursor:pointer;' : ''}" ${img ? `onclick="openAcuteImageLightbox(${idx})" title="${escapeAttr(t('lblClickToZoom'))}"` : ''}>
             ${img ? `<img src="${escapeAttr(img)}" loading="lazy" alt="${escapeAttr(name)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(code)}', '${escapeAttr(name)}')" />` : `<i class="fa-solid fa-ban" style="color:#dc2626;"></i>`}
           </div>
           <div style="min-width:0;">
@@ -6230,9 +6289,16 @@ function renderAcuteTab() {
     if (!meta.imageUrl) {
       resolveMissingProductImageAsync(code, meta.name || '').then(foundUrl => {
         if (!foundUrl) return;
+        const formatted = formatAlDawaaMediaUrl(foundUrl) || foundUrl;
+        if (window._lbGalleries?.acute?.[idx]) {
+          window._lbGalleries.acute[idx].url = formatted;
+        }
         const wrap = document.getElementById(`acute-thumb-${idx}`);
         if (wrap) {
-          wrap.innerHTML = `<img src="${escapeAttr(foundUrl)}" loading="lazy" alt="${escapeAttr(meta.name || code)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(code)}', '${escapeAttr(meta.name || '')}')" />`;
+          wrap.style.cursor = 'pointer';
+          wrap.title = t('lblClickToZoom');
+          wrap.onclick = () => openAcuteImageLightbox(idx);
+          wrap.innerHTML = `<img src="${escapeAttr(formatted)}" loading="lazy" alt="${escapeAttr(meta.name || code)}" onerror="handleBrokenDrugImage(this, '${escapeAttr(code)}', '${escapeAttr(meta.name || '')}')" />`;
         }
       });
     }
