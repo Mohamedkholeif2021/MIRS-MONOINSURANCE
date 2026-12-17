@@ -45,10 +45,19 @@
   <script src="anti-debug.js"></script>
   <script src="env.js"></script>
   <style>
-    /* Performance: skip off-screen card layout/paint & reduce heavy blur lag */
-    .patient-card, .history-id-group {
+    /* Performance: low-spec & low-RAM optimizations */
+    .history-id-group {
       content-visibility: auto;
       contain-intrinsic-size: 160px;
+    }
+    .patient-card {
+      contain: layout style;
+    }
+    button, .btn, .card-action-tile, .card-dur-btn, .note-preset-chip, .filter-chip {
+      touch-action: manipulation;
+    }
+    .pulse-imported {
+      animation: none !important;
     }
     .mirs-modal-backdrop, .custom-modal-overlay {
       backdrop-filter: none !important;

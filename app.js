@@ -2362,8 +2362,63 @@ function renderPatients() {
     return;
   }
 
-  container.innerHTML = filtered.map(p => renderPatientCardHtml(p, weekStr, { isActiveBlue: false })).join('');
+  const BATCH_SIZE = 40;
+  const initialSlice = filtered.slice(0, BATCH_SIZE);
+  window._mirsPendingFiltered = { list: filtered, weekStr, rendered: initialSlice.length };
+
+  let outHtml = initialSlice.map(p => renderPatientCardHtml(p, weekStr, { isActiveBlue: false })).join('');
+  if (filtered.length > initialSlice.length) {
+    const rem = filtered.length - initialSlice.length;
+    outHtml += `<div id="mirsLoadMoreWrap" style="grid-column:1/-1; text-align:center; padding:16px;">
+      <button type="button" class="btn btn-outline" onclick="loadMorePatientCards()" style="min-width:220px; font-weight:800;">
+        ⬇️ ${currentLang === 'ar' ? `عرض المزيد (${rem} متبقي)` : `Load More (${rem} remaining)`}
+      </button>
+    </div>`;
+  }
+  container.innerHTML = outHtml;
   renderInlineInvoiceBarcodes();
+  setupLoadMoreObserver();
+}
+
+function loadMorePatientCards(renderAll = false) {
+  const st = window._mirsPendingFiltered;
+  const container = document.getElementById('patientsContainer');
+  if (!st || !container || st.rendered >= st.list.length) return;
+  const nextCount = renderAll ? st.list.length : Math.min(st.list.length, st.rendered + 40);
+  const slice = st.list.slice(st.rendered, nextCount);
+  st.rendered = nextCount;
+
+  const wrap = document.getElementById('mirsLoadMoreWrap');
+  if (wrap) wrap.remove();
+
+  const temp = document.createElement('div');
+  temp.innerHTML = slice.map(p => renderPatientCardHtml(p, st.weekStr, { isActiveBlue: false })).join('');
+  const frag = document.createDocumentFragment();
+  while (temp.firstChild) frag.appendChild(temp.firstChild);
+  container.appendChild(frag);
+
+  if (st.rendered < st.list.length) {
+    const rem = st.list.length - st.rendered;
+    const moreDiv = document.createElement('div');
+    moreDiv.id = 'mirsLoadMoreWrap';
+    moreDiv.style.cssText = 'grid-column:1/-1; text-align:center; padding:16px;';
+    moreDiv.innerHTML = `<button type="button" class="btn btn-outline" onclick="loadMorePatientCards()" style="min-width:220px; font-weight:800;">⬇️ ${currentLang === 'ar' ? `عرض المزيد (${rem} متبقي)` : `Load More (${rem} remaining)`}</button>`;
+    container.appendChild(moreDiv);
+    setupLoadMoreObserver();
+  }
+  renderInlineInvoiceBarcodes();
+}
+
+function setupLoadMoreObserver() {
+  if (window._mirsLoadMoreObs) window._mirsLoadMoreObs.disconnect();
+  const wrap = document.getElementById('mirsLoadMoreWrap');
+  if (!wrap || typeof IntersectionObserver === 'undefined') return;
+  window._mirsLoadMoreObs = new IntersectionObserver((entries) => {
+    if (entries.some(e => e.isIntersecting)) {
+      loadMorePatientCards(false);
+    }
+  }, { rootMargin: '300px' });
+  window._mirsLoadMoreObs.observe(wrap);
 }
 
 function renderPatientCardHtml(p, weekStr, opts = {}) {
@@ -2616,9 +2671,6 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
               <i class="fa-solid fa-paperclip"></i>
               ${(() => { const fc = getAttachmentsForPatientOrNid(p.id, p.nationalId).length; return fc ? `<span class="tile-count-badge">${fc}</span>` : ''; })()}
             </button>
-            <button class="card-action-tile btn-card-share" onclick="sharePatientCardLink('${p.id}')" title="${currentLang === 'ar' ? 'مشاركة الكارت' : 'Share Card'}">
-              <i class="fa-solid fa-share-nodes"></i>
-            </button>
             <button class="card-action-tile ${p.isBlocked ? 'btn-card-unblock' : 'btn-card-block'}" onclick="toggleBlockPatient('${p.id}')" title="${p.isBlocked ? t('btnUnblock') : t('btnBlock')}">
               <i class="fa-solid ${p.isBlocked ? 'fa-unlock' : 'fa-ban'}"></i>
             </button>
@@ -2627,6 +2679,9 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             </button>
             <button class="card-action-tile btn-card-del" onclick="deletePatient('${p.id}')" title="${t('btnDelete')}">
               <i class="fa-solid fa-trash-can"></i>
+            </button>
+            <button class="card-action-tile btn-card-share" onclick="sharePatientCardLink('${p.id}')" title="${currentLang === 'ar' ? 'مشاركة الكارت' : 'Share Card'}">
+              <i class="fa-solid fa-share-nodes"></i>
             </button>
           </div>
         </div>
@@ -3165,6 +3220,9 @@ function highlightSharedPatientCard(pid) {
   if (sEl && sEl.value) sEl.value = '';
   if (typeof setFilter === 'function') setFilter('all');
   renderPatients();
+  if (typeof loadMorePatientCards === 'function' && !document.querySelector(`.patient-card[data-patient-id="${CSS.escape(pid)}"]`)) {
+    loadMorePatientCards(true);
+  }
 
   requestAnimationFrame(() => {
     setTimeout(() => {
