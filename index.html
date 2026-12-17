@@ -57,6 +57,42 @@
     .tab-content {
       animation: none !important;
     }
+    /* Status-matched Confirm Bar */
+    .card-confirm-bar.status-overdue {
+      background: rgba(239, 68, 68, 0.11) !important;
+      border: 1.5px solid rgba(239, 68, 68, 0.42) !important;
+    }
+    .card-confirm-bar.status-due {
+      background: rgba(16, 185, 129, 0.11) !important;
+      border: 1.5px solid rgba(16, 185, 129, 0.42) !important;
+    }
+    .card-confirm-bar.status-upcoming {
+      background: rgba(245, 158, 11, 0.12) !important;
+      border: 1.5px solid rgba(245, 158, 11, 0.45) !important;
+    }
+    .card-confirm-bar.status-future {
+      background: rgba(37, 99, 235, 0.08) !important;
+      border: 1.5px solid rgba(37, 99, 235, 0.28) !important;
+    }
+    .card-confirm-bar.status-blocked {
+      background: rgba(153, 27, 27, 0.14) !important;
+      border: 1.5px solid rgba(185, 28, 28, 0.5) !important;
+    }
+    .card-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 11px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 900;
+      letter-spacing: 0.2px;
+    }
+    .card-status-pill.overdue { background: #dc2626; color: #fff; }
+    .card-status-pill.due { background: #059669; color: #fff; }
+    .card-status-pill.upcoming { background: #d97706; color: #fff; }
+    .card-status-pill.future { background: #1d4ed8; color: #fff; }
+    .card-status-pill.blocked { background: #7f1d1d; color: #fff; }
   </style>
 </head>
 <body>

@@ -2526,19 +2526,44 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
           </div>
         </div>
 
-        <!-- Always-Visible Confirm Bar -->
-        <div class="card-confirm-bar">
+        <!-- Always-Visible Status-Colored Confirm Bar -->
+        ${(() => {
+          const ar = currentLang === 'ar';
+          let barCls = 'status-future';
+          let pillCls = 'future';
+          let statusLabel = ar ? 'مجدول' : 'Scheduled';
+          if (p.isBlocked) {
+            barCls = 'status-blocked';
+            pillCls = 'blocked';
+            statusLabel = ar ? '⛔ محظور' : '⛔ Blocked';
+          } else if (refillCd.cls === 'overdue') {
+            barCls = 'status-overdue';
+            pillCls = 'overdue';
+            statusLabel = ar ? `متأخر (${refillCd.text || 'Overdue'})` : `${refillCd.text || 'Overdue'}`;
+          } else if (refillCd.cls === 'due') {
+            barCls = 'status-due';
+            pillCls = 'due';
+            statusLabel = ar ? 'مستحق اليوم' : 'Due Today';
+          } else if (p.nextRefillDate && p.nextRefillDate <= weekStr) {
+            barCls = 'status-upcoming';
+            pillCls = 'upcoming';
+            statusLabel = ar ? `قريب (${refillCd.text || 'Upcoming'})` : `Upcoming (${refillCd.text || ''})`;
+          }
+          return `
+        <div class="card-confirm-bar ${barCls}">
           <div class="card-confirm-meta">
-            ${(p.drugsList?.length) ? `💊 <strong>${p.drugsList.length}</strong> ${p.drugsList.length === 1 ? t('lblItem') : t('lblItems')} ${totalQrs ? `| <span class="badge badge-navy">${totalQrs} QR</span>` : ''}` : `<span style="color:var(--text-muted);">${currentLang === 'ar' ? 'لا توجد أدوية مرفقة' : 'No drugs attached'}</span>`}
+            <span class="card-status-pill ${pillCls}">${escapeHtml(statusLabel)}</span>
+            ${totalQrs ? `<span class="badge badge-navy">${totalQrs} QR</span>` : ''}
             ${acuteInfo.allAcute ? `<span class="acute-badge-all">🚨 ALL ACUTE (${acuteInfo.acuteCount}/${acuteInfo.total})</span>` : (acuteInfo.acuteCount > 0 ? `<span class="acute-badge-partial">⚠️ Acute: ${acuteInfo.acuteCount}/${acuteInfo.total}</span>` : '')}
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
             <button type="button" class="btn btn-sm btn-outline" id="card-revert-${p.id}" style="display:none;" onclick="revertCardChanges('${p.id}')">↩️ ${t('btnRevert')}</button>
             <button type="button" class="css-art-confirm-btn ${p.imported ? 'pulse-imported' : ''}" id="card-confirm-btn-${p.id}" onclick="confirmCardChanges('${p.id}')">
-              ✅ ${p.imported ? (currentLang === 'ar' ? 'تأكيد واعتماد' : 'Confirm & Verify') : t('btnConfirm')}
+              ✅ ${p.imported ? (ar ? 'تأكيد واعتماد' : 'Confirm & Verify') : t('btnConfirm')}
             </button>
           </div>
-        </div>
+        </div>`;
+        })()}
 
         <!-- Expandable Full Inline Edit Drawer (Name / Mobile / ID) -->
         <div class="inline-edit-drawer" id="inlineEdit-${p.id}">
@@ -2579,14 +2604,11 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
               <i class="fa-solid fa-paperclip"></i>
               ${(() => { const fc = getAttachmentsForPatientOrNid(p.id, p.nationalId).length; return fc ? `<span class="tile-count-badge">${fc}</span>` : ''; })()}
             </button>
-            <button class="card-action-tile btn-card-edit" onclick="toggleCardInlineEdit('${p.id}')" title="${t('btnEdit')}">
-              <i class="fa-solid fa-pen-to-square"></i>
-            </button>
-            <button class="card-action-tile btn-card-wa" onclick="shareWhatsApp('${p.id}')" title="WhatsApp">
-              <i class="fa-brands fa-whatsapp"></i>
-            </button>
             <button class="card-action-tile ${p.isBlocked ? 'btn-card-unblock' : 'btn-card-block'}" onclick="toggleBlockPatient('${p.id}')" title="${p.isBlocked ? t('btnUnblock') : t('btnBlock')}">
               <i class="fa-solid ${p.isBlocked ? 'fa-unlock' : 'fa-ban'}"></i>
+            </button>
+            <button class="card-action-tile btn-card-edit" onclick="toggleCardInlineEdit('${p.id}')" title="${t('btnEdit')}">
+              <i class="fa-solid fa-pen-to-square"></i>
             </button>
             <button class="card-action-tile btn-card-del" onclick="deletePatient('${p.id}')" title="${t('btnDelete')}">
               <i class="fa-solid fa-trash-can"></i>
