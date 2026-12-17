@@ -1391,6 +1391,68 @@ function showToast(msg) {
   setTimeout(() => el.remove(), 3400);
 }
 
+function createProgressToast(initialMsg) {
+  const container = document.getElementById('toastContainer') || document.body;
+  if (!document.getElementById('mirsProgToastStyle')) {
+    const st = document.createElement('style');
+    st.id = 'mirsProgToastStyle';
+    st.textContent = `
+      @keyframes mirsSpin { to { transform: rotate(360deg); } }
+      .mirs-prog-toast { display:flex; align-items:center; gap:12px; padding:12px 16px; min-width:260px; box-shadow:0 12px 30px rgba(0,0,0,0.22); transition:background .3s ease, border-color .3s ease; }
+      .mirs-prog-ring { width:32px; height:32px; flex-shrink:0; position:relative; display:grid; place-items:center; }
+      .mirs-prog-ring svg.spinning { animation: mirsSpin 1s linear infinite; }
+    `;
+    document.head.appendChild(st);
+  }
+
+  const C = 81.68;
+  const el = document.createElement('div');
+  el.className = 'mirs-toast mirs-prog-toast';
+  el.innerHTML = `
+    <div class="mirs-prog-ring">
+      <svg class="spinning" width="32" height="32" viewBox="0 0 32 32">
+        <circle cx="16" cy="16" r="13" fill="none" stroke="rgba(148,163,184,0.28)" stroke-width="3.5"/>
+        <circle class="mirs-prog-arc" cx="16" cy="16" r="13" fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * 0.75}" style="transition:stroke-dashoffset .3s ease, stroke .3s ease;"/>
+      </svg>
+      <span class="mirs-prog-icon" style="position:absolute;font-size:10px;font-weight:900;"></span>
+    </div>
+    <span class="mirs-prog-text" style="font-weight:700;font-size:13px;"></span>
+  `;
+  el.querySelector('.mirs-prog-text').textContent = initialMsg;
+  container.appendChild(el);
+
+  const svg = el.querySelector('svg');
+  const arc = el.querySelector('.mirs-prog-arc');
+  const icon = el.querySelector('.mirs-prog-icon');
+  const txt = el.querySelector('.mirs-prog-text');
+
+  return {
+    setProgress(pct, msg) {
+      const clamped = Math.max(5, Math.min(98, pct));
+      arc.style.strokeDashoffset = String(C * (1 - clamped / 100));
+      arc.style.stroke = clamped >= 70 ? '#0ea5e9' : '#f59e0b';
+      icon.textContent = `${Math.round(clamped)}%`;
+      if (msg) txt.textContent = msg;
+    },
+    succeed(msg) {
+      svg.classList.remove('spinning');
+      arc.style.strokeDashoffset = '0';
+      arc.style.stroke = '#10b981';
+      icon.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>`;
+      txt.textContent = msg;
+      setTimeout(() => el.remove(), 3500);
+    },
+    fail(msg) {
+      svg.classList.remove('spinning');
+      arc.style.strokeDashoffset = '0';
+      arc.style.stroke = '#ef4444';
+      icon.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>`;
+      txt.textContent = msg;
+      setTimeout(() => el.remove(), 4500);
+    }
+  };
+}
+
 function showCssArtConfirm(title, message) {
   return new Promise((resolve) => {
     const modal = document.getElementById('cssArtConfirmModal');
@@ -2967,18 +3029,32 @@ async function deleteAllAcutePatients() {
 
   const ids = acutePatients.map(p => p.id).filter(Boolean);
   const idSet = new Set(ids);
-  patients = patients.filter(p => !idSet.has(p.id));
+  const prog = createProgressToast(ar ? `جاري مسح ${ids.length} فاتورة...` : `Deleting ${ids.length} invoice(s)...`);
+  prog.setProgress(15);
 
+  let hasError = false;
   if (supabaseClient && ids.length) {
-    for (let i = 0; i < ids.length; i += 100) {
-      const chunk = ids.slice(i, i + 100);
+    const chunkSize = 25;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
       const { error } = await supabaseClient.from('mirs_patients').delete().in('id', chunk);
-      if (error) console.error('Bulk delete all-acute error:', error);
+      if (error) {
+        console.error('Bulk delete all-acute error:', error);
+        hasError = true;
+      }
+      const pct = Math.min(92, Math.round(((i + chunk.length) / ids.length) * 85) + 10);
+      prog.setProgress(pct, ar ? `جاري المسح... (${Math.min(i + chunk.length, ids.length)}/${ids.length})` : `Deleting... (${Math.min(i + chunk.length, ids.length)}/${ids.length})`);
     }
   }
 
+  if (hasError) {
+    prog.fail(ar ? 'حدث خطأ أثناء المسح من السيرفر' : 'Failed to delete some records from server');
+    return;
+  }
+
+  patients = patients.filter(p => !idSet.has(p.id));
   refreshAllViews();
-  showToast(ar ? `🗑️ تم مسح ${ids.length} فاتورة Acute بنجاح` : `🗑️ Deleted ${ids.length} all-acute invoice(s)`);
+  prog.succeed(ar ? `تم مسح ${ids.length} فاتورة Acute بنجاح` : `Deleted ${ids.length} all-acute invoice(s)`);
 }
 
 // ==================== 9. Dispensing Queue & History ====================
