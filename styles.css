@@ -661,7 +661,7 @@ body {
 
 .mirs-policy-card-box {
   background: #f8fafc;
-  border: 1px solid var(--border);
+  border: 1.5px solid #cbd5e1;
   border-radius: 10px;
   padding: 11px 13px;
   font-size: 0.8rem;
@@ -669,7 +669,7 @@ body {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  border-inline-start: 3px solid var(--navy-900);
+  border-inline-start: 4px solid var(--navy-900);
 }
 
 .mirs-policy-top-row {
@@ -1656,8 +1656,9 @@ body {
 
 /* ==================== Highlighted Refill Countdown Box ==================== */
 .refill-countdown-box {
-  background: #f8fafc;
-  border: 1px solid var(--border);
+  background: #fffcf7;
+  border: 1.5px solid #fed7aa;
+  border-inline-start: 4px solid #f97316;
   border-radius: 10px;
   padding: 10px 12px;
   display: flex;
@@ -1700,8 +1701,34 @@ body {
   border-inline-start: 4px solid #0f294a;
 }
 
-.apr-pill,
-.pol-pill,
+.apr-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: #fffaf5;
+  color: #c2410c;
+  border: 1.5px solid #fdba74;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pol-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  background: #f7fbff;
+  color: #0f294a;
+  border: 1.5px solid #93c5fd;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
 .inv-pill {
   display: inline-flex;
   align-items: center;
@@ -1710,9 +1737,9 @@ body {
   border-radius: 8px;
   font-size: 0.76rem;
   font-weight: 700;
-  background: #f8fafc;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
+  background: #faf8ff;
+  color: #5b21b6;
+  border: 1.5px solid #c4b5fd;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
 
@@ -1720,7 +1747,7 @@ body {
 .pol-pill:focus-within,
 .inv-pill:focus-within {
   background: #ffffff;
-  border-color: var(--navy-700);
+  box-shadow: 0 0 0 2px rgba(15, 41, 74, 0.08);
 }
 
 .card-codes-grid {
@@ -1767,27 +1794,26 @@ body {
 
 .card-action-tile {
   position: relative;
-  border: 1px solid var(--border);
-  border-radius: 9px;
+  border: none;
+  border-radius: 10px;
   width: 36px;
   height: 36px;
   padding: 0;
-  font-size: 0.96rem;
-  font-weight: 700;
-  background: #f8fafc;
-  color: #334155 !important;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #ffffff !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  box-shadow: none;
-  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.14);
+  transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease;
 }
 .card-action-tile:hover {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
-  transform: translateY(-1px);
+  filter: brightness(1.08);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
 }
 .card-action-tile.btn-card-queue {
   width: auto;
@@ -1795,13 +1821,6 @@ body {
   padding: 0 14px;
   font-size: 0.78rem;
   font-weight: 800;
-  border: none;
-  background: var(--navy-900);
-  color: #ffffff !important;
-  box-shadow: 0 2px 6px rgba(15, 41, 74, 0.18);
-}
-.card-action-tile.btn-card-queue:hover {
-  background: var(--navy-800);
 }
 .mirs-policy-circle-col {
   display: flex;
@@ -1886,9 +1905,9 @@ body {
 }
 
 .card-duration-pills.full-width .card-dur-btn.active {
-  background: #ffffff;
-  color: var(--navy-900);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+  background: var(--orange-500);
+  color: #ffffff;
+  box-shadow: 0 1px 4px rgba(249, 115, 22, 0.3);
 }
 
 .tile-count-badge {
@@ -1899,7 +1918,7 @@ body {
   height: 17px;
   padding: 0 4px;
   border-radius: 99px;
-  background: var(--navy-900);
+  background: #0f172a;
   color: #ffffff;
   border: 1.5px solid #ffffff;
   font-size: 0.64rem;
@@ -1909,20 +1928,21 @@ body {
   justify-content: center;
   line-height: 1;
 }
-.btn-card-drugs:hover { background: #ede9fe; color: #5b21b6 !important; border-color: #c4b5fd; }
-.btn-card-qr:hover    { background: #ccfbf1; color: #0f766e !important; border-color: #99f6e4; }
-.btn-card-files:hover { background: #fef3c7; color: #b45309 !important; border-color: #fde68a; }
-.btn-card-edit:hover  { background: #dbeafe; color: #1d4ed8 !important; border-color: #93c5fd; }
-.btn-card-wa:hover    { background: #dcfce7; color: #15803d !important; border-color: #86efac; }
-.btn-card-block:hover { background: #fee2e2; color: #b91c1c !important; border-color: #fca5a5; }
-.btn-card-unblock     { background: #ecfdf5; color: #047857 !important; border-color: #a7f3d0; }
-.btn-card-unblock:hover { background: #d1fae5; }
-.btn-card-del:hover   { background: #ffe4e6; color: #be123c !important; border-color: #fda4af; }
+.btn-card-queue   { background: linear-gradient(135deg, #f97316 0%, #ea580c 100%); }
+.btn-card-drugs   { background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%); }
+.btn-card-qr      { background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%); }
+.btn-card-files   { background: linear-gradient(135deg, #f59e0b 0%, #b45309 100%); }
+.btn-card-edit    { background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%); }
+.btn-card-wa      { background: linear-gradient(135deg, #22c55e 0%, #15803d 100%); }
+.btn-card-block   { background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); }
+.btn-card-unblock { background: linear-gradient(135deg, #10b981 0%, #047857 100%); }
+.btn-card-del     { background: linear-gradient(135deg, #f43f5e 0%, #be123c 100%); }
 
 /* Clean Card Note & Confirm Bar */
 .card-note-box {
-  background: #f8fafc;
-  border: 1px solid var(--border);
+  background: #fffdf5;
+  border: 1.5px solid #fcd34d;
+  border-inline-start: 4px solid #f59e0b;
   border-radius: 10px;
   padding: 9px 11px;
   display: flex;
@@ -1939,7 +1959,7 @@ body {
 .card-note-label {
   font-size: 0.74rem;
   font-weight: 800;
-  color: var(--text-muted);
+  color: #92400e;
 }
 .card-note-row {
   display: flex;
@@ -1951,11 +1971,11 @@ body {
   font-size: 0.8rem !important;
   font-weight: 600 !important;
   background: #ffffff !important;
-  border: 1px solid #cbd5e1 !important;
+  border: 1.5px solid #fbbf24 !important;
   flex: 1;
 }
 .card-note-input:focus {
-  border-color: var(--navy-700) !important;
+  border-color: #d97706 !important;
 }
 .card-note-clear-btn {
   padding: 6px 9px !important;
@@ -1975,7 +1995,8 @@ body {
   gap: 8px;
   flex-wrap: wrap;
   background: #f8fafc;
-  border: 1px solid var(--border);
+  border: 1.5px solid #cbd5e1;
+  border-inline-start: 4px solid #10b981;
   border-radius: 10px;
   padding: 8px 11px;
 }
@@ -2269,21 +2290,6 @@ body {
   background: rgba(255, 255, 255, 0.85);
   border-radius: 4px;
   padding: 0 3px;
-}
-
-.card-confirm-bar {
-  display: none;
-  background: linear-gradient(135deg, #fff7ed, #ffedd5);
-  border: 1.5px solid #f97316;
-  border-radius: 10px;
-  padding: 8px 10px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  animation: fadeInTab 0.2s ease-out;
-}
-.card-confirm-bar.visible {
-  display: flex;
 }
 
 
