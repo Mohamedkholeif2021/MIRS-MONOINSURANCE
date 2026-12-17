@@ -32,7 +32,7 @@ module.exports = async function handler(req, res) {
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-  const { table, action, data, match, select = '*', order, limit, gte, bucket, path, base64, contentType } = req.body || {};
+  const { table, action, data, match, select = '*', order, limit, gte, inFilter, bucket, path, base64, contentType } = req.body || {};
 
   // Storage Upload
   if (action === 'storage_upload') {
@@ -81,6 +81,14 @@ module.exports = async function handler(req, res) {
   if (gte && typeof gte === 'object') {
     for (const [k, v] of Object.entries(gte)) {
       params.append(k, `gte.${v}`);
+    }
+  }
+  if (inFilter && typeof inFilter === 'object') {
+    for (const [k, arr] of Object.entries(inFilter)) {
+      if (Array.isArray(arr) && arr.length) {
+        const list = arr.map(v => `"${String(v).replace(/"/g, '\\"')}"`).join(',');
+        params.append(k, `in.(${list})`);
+      }
     }
   }
   if (order) params.set('order', order);
