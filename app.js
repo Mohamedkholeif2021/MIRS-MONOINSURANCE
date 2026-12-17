@@ -3044,6 +3044,12 @@ async function deleteAllAcutePatients() {
 
   const ids = acutePatients.map(p => p.id).filter(Boolean);
   const idSet = new Set(ids);
+  const prevPatients = patients.slice();
+  patients = patients.filter(p => !idSet.has(p.id));
+  renderPatients();
+  if (typeof renderAcuteTab === 'function') renderAcuteTab();
+  refreshAllViews();
+
   const prog = createProgressToast(ar ? `جاري مسح ${ids.length} فاتورة...` : `Deleting ${ids.length} invoice(s)...`);
   prog.setProgress(15);
 
@@ -3069,15 +3075,17 @@ async function deleteAllAcutePatients() {
     }
 
     if (hasError) {
+      patients = prevPatients;
+      refreshAllViews();
       prog.fail(ar ? 'حدث خطأ أثناء المسح من السيرفر' : 'Failed to delete some records from server');
       return;
     }
 
-    patients = patients.filter(p => !idSet.has(p.id));
-    refreshAllViews();
     prog.succeed(ar ? `تم مسح ${ids.length} فاتورة Acute بنجاح` : `Deleted ${ids.length} all-acute invoice(s)`);
   } catch (err) {
     console.error('deleteAllAcutePatients error:', err);
+    patients = prevPatients;
+    refreshAllViews();
     prog.fail(ar ? 'فشل المسح: ' + (err.message || 'خطأ غير متوقع') : 'Delete failed: ' + (err.message || 'Unknown error'));
   }
 }
@@ -4788,21 +4796,8 @@ function renderHistoryTab() {
     if (nid && !patientByNid.has(nid)) patientByNid.set(nid, p);
   }
 
-  // Combine Patients + Queue History + QR Sessions for complete 1-year search
+  // Combine Queue History + QR Sessions only (never mix active Insurance Records into History)
   const records = [
-    ...patients.map(p => ({
-      kind: 'Insurance Record',
-      badge: 'badge-navy',
-      id: p.id,
-      date: (p.dispensingDate || p.createdAt || '').slice(0, 10),
-      nationalId: p.nationalId,
-      patientName: p.patientName,
-      invoiceNumber: p.invoiceNumber || '',
-      approvalNumber: p.approvalNumber || '',
-      policyNumber: p.policyNumber || '',
-      insuranceCompany: p.insuranceCompany || '',
-      drugs: p.drugsList || []
-    })),
     ...queueHistory.map(h => {
       const ref = patientByNid.get((h.national_id || '').trim());
       return {
@@ -4990,9 +4985,8 @@ async function deleteHistoryByDate(dateStr) {
   const ar = currentLang === 'ar';
   const matchQh = (queueHistory || []).filter(h => (h.created_at || '').slice(0, 10) === dateStr);
   const matchQr = (qrSessions || []).filter(s => (s.createdAt || '').slice(0, 10) === dateStr);
-  const matchPt = (patients || []).filter(p => (p.dispensingDate || p.createdAt || '').slice(0, 10) === dateStr);
 
-  const totalCount = matchQh.length + matchQr.length + matchPt.length;
+  const totalCount = matchQh.length + matchQr.length;
   if (!totalCount) {
     return showToast(ar ? 'لا توجد سجلات في هذا اليوم' : 'No records found for this date.');
   }
@@ -5000,8 +4994,8 @@ async function deleteHistoryByDate(dateStr) {
   const ok = await showCssArtConfirm(
     ar ? `مسح سجل يوم ${dateStr}` : `Delete History (${dateStr})`,
     ar
-      ? `هل تريد مسح جميع السجلات بتاريخ ${dateStr} (${totalCount} سجل) نهائياً؟\nلا يمكن التراجع عن هذا الإجراء.`
-      : `Permanently delete all ${totalCount} record(s) on ${dateStr}?\nThis action cannot be undone.`
+      ? `هل تريد مسح جميع سجلات الطابور ومسح الـ QR بتاريخ ${dateStr} (${totalCount} سجل) نهائياً؟\n(لن يتم المساس ببيانات المرضى الأساسية)`
+      : `Permanently delete ${totalCount} queue/QR history record(s) on ${dateStr}?\n(Active patient insurance records will NOT be touched.)`
   );
   if (!ok) return;
 
@@ -5018,12 +5012,10 @@ async function deleteHistoryByDate(dateStr) {
 
     const qhIds = matchQh.map(x => x.id).filter(Boolean);
     const qrIds = matchQr.map(x => x.id).filter(Boolean);
-    const ptIds = matchPt.map(x => x.id).filter(Boolean);
 
     const errs = await Promise.all([
       parallelDeleteTableIds('mirs_queue_history', qhIds, onStep),
-      parallelDeleteTableIds('mirs_qr_sessions', qrIds, onStep),
-      parallelDeleteTableIds('mirs_patients', ptIds, onStep)
+      parallelDeleteTableIds('mirs_qr_sessions', qrIds, onStep)
     ]);
 
     if (errs.some(Boolean)) {
@@ -5031,10 +5023,9 @@ async function deleteHistoryByDate(dateStr) {
       return;
     }
 
-    const qhSet = new Set(qhIds), qrSet = new Set(qrIds), ptSet = new Set(ptIds);
+    const qhSet = new Set(qhIds), qrSet = new Set(qrIds);
     queueHistory = (queueHistory || []).filter(x => !qhSet.has(x.id));
     qrSessions = (qrSessions || []).filter(x => !qrSet.has(x.id));
-    patients = (patients || []).filter(x => !ptSet.has(x.id));
 
     refreshAllViews();
     prog.succeed(ar ? `تم مسح سجل يوم ${dateStr} (${totalCount} سجل)` : `Deleted ${totalCount} record(s) from ${dateStr}`);
@@ -5048,8 +5039,7 @@ async function deleteAllHistoryRecords() {
   const ar = currentLang === 'ar';
   const qhIds = (queueHistory || []).map(x => x.id).filter(Boolean);
   const qrIds = (qrSessions || []).map(x => x.id).filter(Boolean);
-  const ptIds = (patients || []).map(x => x.id).filter(Boolean);
-  const totalCount = qhIds.length + qrIds.length + ptIds.length;
+  const totalCount = qhIds.length + qrIds.length;
 
   if (!totalCount) {
     return showToast(ar ? 'السجل فارغ بالفعل' : 'History is already empty.');
@@ -5058,8 +5048,8 @@ async function deleteAllHistoryRecords() {
   const ok = await showCssArtConfirm(
     ar ? 'مسح كل الهيستوري' : 'Delete All History',
     ar
-      ? `سيتم مسح جميع سجلات الهيستوري نهائياً (${totalCount} سجل: ${qhIds.length} صرف، ${qrIds.length} مسح QR، ${ptIds.length} سجل تأمين).\nهل أنت متأكد؟`
-      : `Permanently delete ALL ${totalCount} history record(s) (${qhIds.length} queue logs, ${qrIds.length} QR scans, ${ptIds.length} insurance records)?\nThis action cannot be undone.`
+      ? `سيتم مسح جميع سجلات الهيستوري نهائياً (${totalCount} سجل: ${qhIds.length} طابور صرف، ${qrIds.length} مسح QR).\n(لن يتم المساس بسجلات التأمين الأساسية)`
+      : `Permanently delete ALL ${totalCount} history record(s) (${qhIds.length} queue logs, ${qrIds.length} QR scans)?\n(Active insurance records will NOT be touched.)`
   );
   if (!ok) return;
 
@@ -5076,8 +5066,7 @@ async function deleteAllHistoryRecords() {
 
     const errs = await Promise.all([
       parallelDeleteTableIds('mirs_queue_history', qhIds, onStep),
-      parallelDeleteTableIds('mirs_qr_sessions', qrIds, onStep),
-      parallelDeleteTableIds('mirs_patients', ptIds, onStep)
+      parallelDeleteTableIds('mirs_qr_sessions', qrIds, onStep)
     ]);
 
     if (errs.some(Boolean)) {
@@ -5087,7 +5076,6 @@ async function deleteAllHistoryRecords() {
 
     queueHistory = [];
     qrSessions = [];
-    patients = [];
     refreshAllViews();
     prog.succeed(ar ? `تم مسح كل الهيستوري (${totalCount} سجل) بنجاح` : `Deleted all ${totalCount} history record(s)`);
   } catch (err) {
@@ -6028,8 +6016,10 @@ function openDrugsManager(type, patientId = null) {
 
   document.getElementById('dmSearchInput').value = '';
   document.getElementById('dmSearchResults').innerHTML = '';
-  renderDmAttachedList();
   document.getElementById('drugsManagerModal').classList.add('open');
+  requestAnimationFrame(() => {
+    renderDmAttachedList();
+  });
   if (!window._isRestoringRoute && type === 'patient' && patientId) {
     pushMirsRoute({ tab: getActiveTabName(), modal: 'drugs', pid: patientId });
   }
@@ -6043,14 +6033,16 @@ function getDmDrugsArray() {
   return p.drugsList;
 }
 
-async function syncDmAfterChange() {
+function syncDmAfterChange() {
   renderDmAttachedList();
   if (dmTarget.type === 'form') {
     renderFormDrugsPreview();
   } else {
     const p = patients.find(x => x.id === dmTarget.patientId);
-    if (p) await persistPatient(p);
-    refreshAllViews();
+    requestAnimationFrame(() => refreshAllViews());
+    if (p) {
+      persistPatient(p).catch(err => console.error('Background persistPatient error:', err));
+    }
   }
 }
 
@@ -6308,11 +6300,20 @@ function getAcuteAutoSkipStorageKey() {
   return `mirs_acute_autoskip_import_${currentUser?.id || 'local'}`;
 }
 
+let _acuteCodesCache = null;
+let _acuteCodesSetCache = null;
+let _acuteCacheKey = '';
+
 function getAcuteBlockedCodes() {
+  const key = getAcuteCodesStorageKey();
+  if (_acuteCodesCache && _acuteCacheKey === key) return _acuteCodesCache;
   try {
-    const raw = localStorage.getItem(getAcuteCodesStorageKey()) || localStorage.getItem(MIRS_ACUTE_CODES_KEY);
+    const raw = localStorage.getItem(key) || localStorage.getItem(MIRS_ACUTE_CODES_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.map(x => String(x).trim()).filter(Boolean) : [];
+    _acuteCodesCache = Array.isArray(parsed) ? parsed.map(x => String(x).trim()).filter(Boolean) : [];
+    _acuteCodesSetCache = new Set(_acuteCodesCache);
+    _acuteCacheKey = key;
+    return _acuteCodesCache;
   } catch {
     return [];
   }
@@ -6334,7 +6335,11 @@ function syncAcuteSettingsToSupabase(codes, autoSkip) {
 
 function saveAcuteBlockedCodes(codes) {
   const unique = Array.from(new Set(codes.map(c => String(c).trim()).filter(Boolean)));
-  localStorage.setItem(getAcuteCodesStorageKey(), JSON.stringify(unique));
+  const key = getAcuteCodesStorageKey();
+  _acuteCodesCache = unique;
+  _acuteCodesSetCache = new Set(unique);
+  _acuteCacheKey = key;
+  localStorage.setItem(key, JSON.stringify(unique));
   syncAcuteSettingsToSupabase(unique, isAcuteAutoSkipEnabled());
   return unique;
 }
@@ -6342,7 +6347,8 @@ function saveAcuteBlockedCodes(codes) {
 function isAcuteDrugCode(code) {
   const c = String(code || '').trim();
   if (!c) return false;
-  return getAcuteBlockedCodes().includes(c);
+  getAcuteBlockedCodes();
+  return _acuteCodesSetCache ? _acuteCodesSetCache.has(c) : false;
 }
 
 function isAcuteAutoSkipEnabled() {
@@ -6415,8 +6421,10 @@ function toggleDrugAcuteCode(code) {
     showToast(`🚫 Added ${c} to Acute Blocker`);
   }
   if (typeof renderDmAttachedList === 'function') renderDmAttachedList();
-  renderAcuteTab();
-  refreshAllViews();
+  requestAnimationFrame(() => {
+    if (getActiveTabName() === 'acute') renderAcuteTab();
+    refreshAllViews();
+  });
 }
 
 async function clearAllAcuteCodes() {
