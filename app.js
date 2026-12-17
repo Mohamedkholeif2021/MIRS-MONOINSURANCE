@@ -699,7 +699,7 @@ function createProxyClient() {
 
   return {
     from(table) {
-      const state = { table, action: 'select', select: '*', match: {}, gte: {}, order: null, limit: null, data: null, singleMode: null };
+      const state = { table, action: 'select', select: '*', match: {}, gte: {}, inFilter: {}, order: null, limit: null, data: null, singleMode: null };
       const builder = {
         select(cols = '*') { state.select = cols; return builder; },
         insert(rows) { state.action = 'insert'; state.data = rows; return builder; },
@@ -708,6 +708,7 @@ function createProxyClient() {
         delete() { state.action = 'delete'; return builder; },
         eq(k, v) { state.match[k] = v; return builder; },
         gte(k, v) { state.gte[k] = v; return builder; },
+        in(k, arr) { state.inFilter[k] = Array.isArray(arr) ? arr : []; return builder; },
         order(col, opts = {}) { state.order = `${col}.${opts.ascending === false ? 'desc' : 'asc'}`; return builder; },
         limit(n) { state.limit = n; return builder; },
         single() { state.singleMode = 'single'; return builder; },
@@ -1314,19 +1315,28 @@ function initMirsRouter() {
   });
 }
 
+window._dirtyTabs = { patients: true, dispensed: true, qrdata: true, history: true, acute: true };
+
 function switchTab(tabName, opts = {}) {
   const safeTab = MIRS_VALID_TABS.has(tabName) ? tabName : 'patients';
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-btn[data-tab]').forEach(el => el.classList.remove('active'));
   document.getElementById(`${safeTab}-tab`)?.classList.add('active');
   document.querySelector(`.nav-btn[data-tab="${safeTab}"]`)?.classList.add('active');
-  if (safeTab === 'dispensed') renderQueue();
-  if (safeTab === 'patients') renderPatients();
-  if (safeTab === 'qrdata') renderQrDataHub();
-  if (safeTab === 'history') renderHistoryTab();
-  if (safeTab === 'acute' && typeof renderAcuteTab === 'function') renderAcuteTab();
+
   if (!window._isRestoringRoute) {
     pushMirsRoute({ tab: safeTab, filter: safeTab === 'patients' ? currentFilter : '' }, !!opts.replace);
+  }
+
+  if (window._dirtyTabs[safeTab] !== false) {
+    window._dirtyTabs[safeTab] = false;
+    requestAnimationFrame(() => {
+      if (safeTab === 'dispensed') renderQueue();
+      else if (safeTab === 'patients') renderPatients();
+      else if (safeTab === 'qrdata') renderQrDataHub();
+      else if (safeTab === 'history') renderHistoryTab();
+      else if (safeTab === 'acute' && typeof renderAcuteTab === 'function') renderAcuteTab();
+    });
   }
 }
 
@@ -2197,10 +2207,15 @@ function populateCompanyFilterDropdown() {
 }
 
 function refreshAllViews() {
-  renderPatients();
-  renderQueue();
-  renderQrDataHub();
-  renderHistoryTab();
+  window._dirtyTabs = { patients: true, dispensed: true, qrdata: true, history: true, acute: true };
+  const activeTab = typeof getActiveTabName === 'function' ? getActiveTabName() : 'patients';
+  window._dirtyTabs[activeTab] = false;
+  if (activeTab === 'patients') renderPatients();
+  else if (activeTab === 'dispensed') renderQueue();
+  else if (activeTab === 'qrdata') renderQrDataHub();
+  else if (activeTab === 'history') renderHistoryTab();
+  else if (activeTab === 'acute' && typeof renderAcuteTab === 'function') renderAcuteTab();
+  else renderPatients();
   if (typeof renderImportBatches === 'function') renderImportBatches();
 }
 
@@ -3032,29 +3047,39 @@ async function deleteAllAcutePatients() {
   const prog = createProgressToast(ar ? `جاري مسح ${ids.length} فاتورة...` : `Deleting ${ids.length} invoice(s)...`);
   prog.setProgress(15);
 
-  let hasError = false;
-  if (supabaseClient && ids.length) {
-    const chunkSize = 25;
-    for (let i = 0; i < ids.length; i += chunkSize) {
-      const chunk = ids.slice(i, i + chunkSize);
-      const { error } = await supabaseClient.from('mirs_patients').delete().in('id', chunk);
-      if (error) {
-        console.error('Bulk delete all-acute error:', error);
-        hasError = true;
+  try {
+    let hasError = false;
+    if (supabaseClient && ids.length) {
+      const chunkSize = 10;
+      const chunks = [];
+      for (let i = 0; i < ids.length; i += chunkSize) {
+        chunks.push(ids.slice(i, i + chunkSize));
       }
-      const pct = Math.min(92, Math.round(((i + chunk.length) / ids.length) * 85) + 10);
-      prog.setProgress(pct, ar ? `جاري المسح... (${Math.min(i + chunk.length, ids.length)}/${ids.length})` : `Deleting... (${Math.min(i + chunk.length, ids.length)}/${ids.length})`);
+      let doneCount = 0;
+      await Promise.all(chunks.map(async (chunk) => {
+        const { error } = await supabaseClient.from('mirs_patients').delete().in('id', chunk);
+        if (error) {
+          console.error('Bulk delete all-acute error:', error);
+          hasError = true;
+        }
+        doneCount += chunk.length;
+        const pct = Math.min(95, Math.round((doneCount / ids.length) * 80) + 15);
+        prog.setProgress(pct, ar ? `جاري المسح... (${doneCount}/${ids.length})` : `Deleting... (${doneCount}/${ids.length})`);
+      }));
     }
-  }
 
-  if (hasError) {
-    prog.fail(ar ? 'حدث خطأ أثناء المسح من السيرفر' : 'Failed to delete some records from server');
-    return;
-  }
+    if (hasError) {
+      prog.fail(ar ? 'حدث خطأ أثناء المسح من السيرفر' : 'Failed to delete some records from server');
+      return;
+    }
 
-  patients = patients.filter(p => !idSet.has(p.id));
-  refreshAllViews();
-  prog.succeed(ar ? `تم مسح ${ids.length} فاتورة Acute بنجاح` : `Deleted ${ids.length} all-acute invoice(s)`);
+    patients = patients.filter(p => !idSet.has(p.id));
+    refreshAllViews();
+    prog.succeed(ar ? `تم مسح ${ids.length} فاتورة Acute بنجاح` : `Deleted ${ids.length} all-acute invoice(s)`);
+  } catch (err) {
+    console.error('deleteAllAcutePatients error:', err);
+    prog.fail(ar ? 'فشل المسح: ' + (err.message || 'خطأ غير متوقع') : 'Delete failed: ' + (err.message || 'Unknown error'));
+  }
 }
 
 // ==================== 9. Dispensing Queue & History ====================
@@ -4896,7 +4921,12 @@ function renderHistoryTab() {
     html += `
       <div class="history-date-banner">
         <span>📅 ${escapeHtml(dateStr)}</span>
-        <span class="badge badge-orange">${idMap.size} ${currentLang === 'ar' ? 'عميل' : 'Patient(s)'}</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="badge badge-orange">${idMap.size} ${currentLang === 'ar' ? 'عميل' : 'Patient(s)'}</span>
+          <button type="button" class="btn btn-sm" style="background:rgba(239,68,68,0.18); color:#fecaca; border:1px solid rgba(239,68,68,0.5); padding:3px 10px; font-size:11.5px; font-weight:800;" onclick="deleteHistoryByDate('${escapeHtml(dateStr)}')">
+            <i class="fa-solid fa-trash-can"></i> ${currentLang === 'ar' ? 'مسح اليوم' : 'Delete Day'}
+          </button>
+        </div>
       </div>`;
 
     for (const [nid, items] of idMap.entries()) {
@@ -4935,6 +4965,135 @@ function renderHistoryTab() {
     }
   }
   container.innerHTML = html;
+}
+
+async function parallelDeleteTableIds(table, ids, onChunkDone) {
+  if (!supabaseClient || !ids.length) return false;
+  const chunkSize = 10;
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    chunks.push(ids.slice(i, i + chunkSize));
+  }
+  let hasError = false;
+  await Promise.all(chunks.map(async (chunk) => {
+    const { error } = await supabaseClient.from(table).delete().in('id', chunk);
+    if (error) {
+      console.error(`Parallel delete ${table} error:`, error);
+      hasError = true;
+    }
+    if (onChunkDone) onChunkDone(chunk.length);
+  }));
+  return hasError;
+}
+
+async function deleteHistoryByDate(dateStr) {
+  const ar = currentLang === 'ar';
+  const matchQh = (queueHistory || []).filter(h => (h.created_at || '').slice(0, 10) === dateStr);
+  const matchQr = (qrSessions || []).filter(s => (s.createdAt || '').slice(0, 10) === dateStr);
+  const matchPt = (patients || []).filter(p => (p.dispensingDate || p.createdAt || '').slice(0, 10) === dateStr);
+
+  const totalCount = matchQh.length + matchQr.length + matchPt.length;
+  if (!totalCount) {
+    return showToast(ar ? 'لا توجد سجلات في هذا اليوم' : 'No records found for this date.');
+  }
+
+  const ok = await showCssArtConfirm(
+    ar ? `مسح سجل يوم ${dateStr}` : `Delete History (${dateStr})`,
+    ar
+      ? `هل تريد مسح جميع السجلات بتاريخ ${dateStr} (${totalCount} سجل) نهائياً؟\nلا يمكن التراجع عن هذا الإجراء.`
+      : `Permanently delete all ${totalCount} record(s) on ${dateStr}?\nThis action cannot be undone.`
+  );
+  if (!ok) return;
+
+  const prog = createProgressToast(ar ? `جاري مسح يوم ${dateStr}...` : `Deleting ${dateStr}...`);
+  prog.setProgress(15);
+
+  try {
+    let done = 0;
+    const onStep = (n) => {
+      done += n;
+      const pct = Math.min(95, Math.round((done / totalCount) * 80) + 15);
+      prog.setProgress(pct, ar ? `جاري المسح... (${done}/${totalCount})` : `Deleting... (${done}/${totalCount})`);
+    };
+
+    const qhIds = matchQh.map(x => x.id).filter(Boolean);
+    const qrIds = matchQr.map(x => x.id).filter(Boolean);
+    const ptIds = matchPt.map(x => x.id).filter(Boolean);
+
+    const errs = await Promise.all([
+      parallelDeleteTableIds('mirs_queue_history', qhIds, onStep),
+      parallelDeleteTableIds('mirs_qr_sessions', qrIds, onStep),
+      parallelDeleteTableIds('mirs_patients', ptIds, onStep)
+    ]);
+
+    if (errs.some(Boolean)) {
+      prog.fail(ar ? 'حدث خطأ أثناء مسح بعض السجلات' : 'Failed to delete some records');
+      return;
+    }
+
+    const qhSet = new Set(qhIds), qrSet = new Set(qrIds), ptSet = new Set(ptIds);
+    queueHistory = (queueHistory || []).filter(x => !qhSet.has(x.id));
+    qrSessions = (qrSessions || []).filter(x => !qrSet.has(x.id));
+    patients = (patients || []).filter(x => !ptSet.has(x.id));
+
+    refreshAllViews();
+    prog.succeed(ar ? `تم مسح سجل يوم ${dateStr} (${totalCount} سجل)` : `Deleted ${totalCount} record(s) from ${dateStr}`);
+  } catch (err) {
+    console.error('deleteHistoryByDate error:', err);
+    prog.fail(ar ? 'فشل المسح: ' + (err.message || '') : 'Delete failed: ' + (err.message || ''));
+  }
+}
+
+async function deleteAllHistoryRecords() {
+  const ar = currentLang === 'ar';
+  const qhIds = (queueHistory || []).map(x => x.id).filter(Boolean);
+  const qrIds = (qrSessions || []).map(x => x.id).filter(Boolean);
+  const ptIds = (patients || []).map(x => x.id).filter(Boolean);
+  const totalCount = qhIds.length + qrIds.length + ptIds.length;
+
+  if (!totalCount) {
+    return showToast(ar ? 'السجل فارغ بالفعل' : 'History is already empty.');
+  }
+
+  const ok = await showCssArtConfirm(
+    ar ? 'مسح كل الهيستوري' : 'Delete All History',
+    ar
+      ? `سيتم مسح جميع سجلات الهيستوري نهائياً (${totalCount} سجل: ${qhIds.length} صرف، ${qrIds.length} مسح QR، ${ptIds.length} سجل تأمين).\nهل أنت متأكد؟`
+      : `Permanently delete ALL ${totalCount} history record(s) (${qhIds.length} queue logs, ${qrIds.length} QR scans, ${ptIds.length} insurance records)?\nThis action cannot be undone.`
+  );
+  if (!ok) return;
+
+  const prog = createProgressToast(ar ? `جاري مسح كل الهيستوري (${totalCount})...` : `Deleting all history (${totalCount})...`);
+  prog.setProgress(12);
+
+  try {
+    let done = 0;
+    const onStep = (n) => {
+      done += n;
+      const pct = Math.min(95, Math.round((done / totalCount) * 82) + 12);
+      prog.setProgress(pct, ar ? `جاري المسح... (${done}/${totalCount})` : `Deleting... (${done}/${totalCount})`);
+    };
+
+    const errs = await Promise.all([
+      parallelDeleteTableIds('mirs_queue_history', qhIds, onStep),
+      parallelDeleteTableIds('mirs_qr_sessions', qrIds, onStep),
+      parallelDeleteTableIds('mirs_patients', ptIds, onStep)
+    ]);
+
+    if (errs.some(Boolean)) {
+      prog.fail(ar ? 'حدث خطأ أثناء مسح بعض السجلات' : 'Failed to delete some records');
+      return;
+    }
+
+    queueHistory = [];
+    qrSessions = [];
+    patients = [];
+    refreshAllViews();
+    prog.succeed(ar ? `تم مسح كل الهيستوري (${totalCount} سجل) بنجاح` : `Deleted all ${totalCount} history record(s)`);
+  } catch (err) {
+    console.error('deleteAllHistoryRecords error:', err);
+    prog.fail(ar ? 'فشل المسح: ' + (err.message || '') : 'Delete failed: ' + (err.message || ''));
+  }
 }
 
 function openHistoryDrugsModal(cacheKey) {

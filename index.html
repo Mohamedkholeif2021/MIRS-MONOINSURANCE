@@ -44,6 +44,20 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="anti-debug.js"></script>
   <script src="env.js"></script>
+  <style>
+    /* Performance: skip off-screen card layout/paint & reduce heavy blur lag */
+    .patient-card, .history-id-group {
+      content-visibility: auto;
+      contain-intrinsic-size: 160px;
+    }
+    .mirs-modal-backdrop, .custom-modal-overlay {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    .tab-content {
+      animation: none !important;
+    }
+  </style>
 </head>
 <body>
 
@@ -796,6 +810,11 @@
           <div class="form-group">
             <label class="form-label" data-i18n="toDate">To</label>
             <input type="date" id="historyDateTo" class="form-input" onchange="renderHistoryTab()" />
+          </div>
+          <div class="form-group">
+            <button type="button" class="btn btn-sm" style="background:rgba(239,68,68,0.12); color:#dc2626; border:1px solid rgba(239,68,68,0.35); font-weight:800; height:42px; width:100%;" onclick="deleteAllHistoryRecords()">
+              <i class="fa-solid fa-trash-can"></i> <span data-i18n="btnDeleteAllHistory">Delete All History</span>
+            </button>
           </div>
         </div>
 
