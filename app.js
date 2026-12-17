@@ -2429,9 +2429,9 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
         </div>
 
         <!-- Box 5: Clear Labeled Inline Quick Note Editor + Presets -->
-        <div style="background:#fffbeb; border:1.5px solid #fcd34d; border-radius:10px; padding:7px 9px; display:flex; flex-direction:column; gap:6px;">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
-            <span style="font-size:0.74rem; font-weight:900; color:#92400e;">📝 ${currentLang === 'ar' ? 'الملاحظات (Notes):' : 'Pharmacist Note:'}</span>
+        <div class="card-note-box">
+          <div class="card-note-header">
+            <span class="card-note-label">📝 ${currentLang === 'ar' ? 'الملاحظات (Notes):' : 'Pharmacist Note:'}</span>
             <div class="note-presets-bar" style="margin-bottom:0;">
               <button type="button" class="note-preset-chip rejected" onclick="appendCardNotePreset('${p.id}', 'Rejected')">❌ Rejected</button>
               <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Milk')">🥛 Milk</button>
@@ -2439,18 +2439,18 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
               <button type="button" class="note-preset-chip" onclick="appendCardNotePreset('${p.id}', 'Insulin Pump')">💉 Insulin Pump</button>
             </div>
           </div>
-          <div class="card-note-row" style="display:flex; gap:5px; align-items:center;">
-            <input type="text" id="card-note-${p.id}" class="form-input bidi-text" style="padding:7px 10px; font-size:0.82rem; font-weight:700; background:#ffffff; border:1.5px solid #f59e0b; flex:1;"
+          <div class="card-note-row">
+            <input type="text" id="card-note-${p.id}" class="form-input bidi-text card-note-input"
                    placeholder="📝 ${t('phNotes')}" value="${escapeAttr(p.generalNote || '')}"
                    oninput="markCardDirty('${p.id}')" />
-            <button type="button" class="btn btn-sm btn-outline" onclick="clearCardNote('${p.id}')" title="${currentLang === 'ar' ? 'مسح الملاحظة' : 'Clear Note'}" style="padding:6px 9px; color:#dc2626; border-color:#fca5a5; flex-shrink:0;">✕</button>
+            <button type="button" class="btn btn-sm btn-outline card-note-clear-btn" onclick="clearCardNote('${p.id}')" title="${currentLang === 'ar' ? 'مسح الملاحظة' : 'Clear Note'}">✕</button>
           </div>
         </div>
 
-        <!-- Always-Visible CSS Art Confirm Bar (Prominent for Imported & Edited Cards) -->
-        <div class="card-confirm-bar" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:6px 10px;">
-          <div style="font-size:0.76rem; color:var(--navy-900); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-            ${(p.drugsList?.length) ? `💊 <strong>${p.drugsList.length}</strong> ${p.drugsList.length === 1 ? t('lblItem') : t('lblItems')} ${totalQrs ? `| <span class="badge badge-orange">${totalQrs} QR</span>` : ''}` : `<span style="color:var(--text-muted);">${currentLang === 'ar' ? 'لا توجد أدوية مرفقة' : 'No drugs attached'}</span>`}
+        <!-- Always-Visible Confirm Bar -->
+        <div class="card-confirm-bar">
+          <div class="card-confirm-meta">
+            ${(p.drugsList?.length) ? `💊 <strong>${p.drugsList.length}</strong> ${p.drugsList.length === 1 ? t('lblItem') : t('lblItems')} ${totalQrs ? `| <span class="badge badge-navy">${totalQrs} QR</span>` : ''}` : `<span style="color:var(--text-muted);">${currentLang === 'ar' ? 'لا توجد أدوية مرفقة' : 'No drugs attached'}</span>`}
             ${acuteInfo.allAcute ? `<span class="acute-badge-all">🚨 ALL ACUTE (${acuteInfo.acuteCount}/${acuteInfo.total})</span>` : (acuteInfo.acuteCount > 0 ? `<span class="acute-badge-partial">⚠️ Acute: ${acuteInfo.acuteCount}/${acuteInfo.total}</span>` : '')}
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
