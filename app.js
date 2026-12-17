@@ -762,11 +762,7 @@ function createProxyClient() {
           if (!window._mirsProxyPoll) {
             window._mirsProxyPoll = setInterval(() => {
               if (!currentUser || document.hidden) return;
-              // Never overwrite DOM while user is editing or has unsaved card changes
-              const isEditing = document.querySelector('.inline-edit-drawer.open, [id^="card-revert-"][style*="inline-flex"]');
-              const activeTag = document.activeElement?.tagName;
-              const typingInCard = (activeTag === 'INPUT' || activeTag === 'TEXTAREA') && document.activeElement.closest('#patientsContainer');
-              if (isEditing || typingInCard) return;
+              if (typeof isUserActivelyEditingCard === 'function' && isUserActivelyEditingCard()) return;
               loadFromSupabase();
             }, 8000);
           }
@@ -1018,8 +1014,18 @@ function handleLogout() {
 }
 
 // ==================== 4. Supabase & Local Persistence ====================
+function isUserActivelyEditingCard() {
+  if (window._lastCardInteractionAt && (Date.now() - window._lastCardInteractionAt) < 10000) return true;
+  if (document.querySelector('.inline-edit-drawer.open, [id^="card-revert-"][style*="inline-flex"]')) return true;
+  if (document.querySelector('.mirs-modal-backdrop.open, #attachmentsModal.open, #cssArtConfirmModal.open')) return true;
+  const activeTag = document.activeElement?.tagName;
+  if ((activeTag === 'INPUT' || activeTag === 'TEXTAREA') && document.activeElement.closest('#patientsContainer')) return true;
+  return false;
+}
+
 async function loadFromSupabase() {
   if (!supabaseClient || !currentUser) return;
+  if (isUserActivelyEditingCard() && window._mirsInitialLoaded) return;
   const oneYearAgo = new Date(Date.now() - 365 * 86400000).toISOString();
   const [{ data: pData, error: pErr }, { data: hData }, { data: qData }, { data: aData }, { data: phData }] = await Promise.all([
     supabaseClient.from('mirs_patients').select('*').eq('pharmacy_id', currentUser.id).order('created_at', { ascending: false }),
@@ -1039,6 +1045,10 @@ async function loadFromSupabase() {
   if (pErr) {
     showToast(`⚠️ Sync Error: ${pErr.message}`);
   }
+  if (window._mirsInitialLoaded && isUserActivelyEditingCard()) {
+    return;
+  }
+  window._mirsInitialLoaded = true;
   if (Array.isArray(pData)) patients = pData.map(mapDbPatient);
   if (Array.isArray(hData)) queueHistory = hData;
   if (Array.isArray(qData)) {
@@ -1299,6 +1309,8 @@ function applyMirsRoute(route, opts = {}) {
       checkPatientPolicyFromCard(route.pid);
     } else if (route.modal === 'scanner' && typeof openScannerForTarget === 'function') {
       openScannerForTarget(route.pid ? 'patient' : 'standalone', route.pid || null);
+    } else if (route.pid && !route.modal && tab === 'patients') {
+      highlightSharedPatientCard(route.pid);
     }
   } finally {
     window._isRestoringRoute = false;
@@ -2604,6 +2616,9 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
               <i class="fa-solid fa-paperclip"></i>
               ${(() => { const fc = getAttachmentsForPatientOrNid(p.id, p.nationalId).length; return fc ? `<span class="tile-count-badge">${fc}</span>` : ''; })()}
             </button>
+            <button class="card-action-tile btn-card-share" onclick="sharePatientCardLink('${p.id}')" title="${currentLang === 'ar' ? 'مشاركة الكارت' : 'Share Card'}">
+              <i class="fa-solid fa-share-nodes"></i>
+            </button>
             <button class="card-action-tile ${p.isBlocked ? 'btn-card-unblock' : 'btn-card-block'}" onclick="toggleBlockPatient('${p.id}')" title="${p.isBlocked ? t('btnUnblock') : t('btnBlock')}">
               <i class="fa-solid ${p.isBlocked ? 'fa-unlock' : 'fa-ban'}"></i>
             </button>
@@ -2793,10 +2808,58 @@ function getPolicyRefillWarning(p, pol, overrideDays = null) {
 }
 
 function markCardDirty(id) {
+  window._lastCardInteractionAt = Date.now();
   const rev = document.getElementById(`card-revert-${id}`);
   if (rev) rev.style.display = 'inline-flex';
   const btn = document.getElementById(`card-confirm-btn-${id}`);
   if (btn) btn.classList.add('pulse-imported');
+}
+
+function enhanceSearchInputsWithClearButton(root = document) {
+  if (!root || !root.querySelectorAll) return;
+  const inputs = root.querySelectorAll('input[type="text"], input[type="search"]');
+  inputs.forEach(input => {
+    if (input.dataset.hasClearBtn === '1') return;
+    const id = (input.id || '').toLowerCase();
+    const ph = (input.getAttribute('placeholder') || '').toLowerCase();
+    const isSearch = input.type === 'search' || id.includes('search') || ph.includes('search') || ph.includes('بحث');
+    if (!isSearch) return;
+
+    input.dataset.hasClearBtn = '1';
+    const wrap = document.createElement('div');
+    wrap.className = 'mirs-search-clear-wrap' + (input.value ? ' has-value' : '');
+    if (input.style.marginBottom) {
+      wrap.style.marginBottom = input.style.marginBottom;
+      input.style.marginBottom = '0';
+    }
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(input);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mirs-search-clear-btn';
+    btn.title = 'Clear Search';
+    btn.setAttribute('aria-label', 'Clear Search');
+    btn.textContent = '✕';
+    wrap.appendChild(btn);
+
+    const syncState = () => {
+      wrap.classList.toggle('has-value', Boolean(input.value && input.value.length > 0));
+    };
+    input.addEventListener('input', syncState);
+    btn.addEventListener('click', () => {
+      input.value = '';
+      syncState();
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    });
+  });
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => enhanceSearchInputsWithClearButton(document));
+} else {
+  enhanceSearchInputsWithClearButton(document);
 }
 
 function enhanceDateInputsWithTodayButton(root = document) {
@@ -2905,6 +2968,7 @@ function recalcCardFromDisp(id) {
 }
 
 function previewCardDuration(id, days) {
+  window._lastCardInteractionAt = Date.now();
   const p = patients.find(x => x.id === id);
   if (!p) return;
   const dispVal = document.getElementById(`card-disp-${id}`)?.value || p.dispensingDate || new Date().toISOString().split('T')[0];
@@ -3034,6 +3098,84 @@ function showPatientFromQueue(id) {
   setFilter('all');
   document.getElementById('searchInput').value = patients.find(x => x.id === id)?.nationalId || '';
   renderPatients();
+}
+
+async function sharePatientCardLink(pid) {
+  const ar = currentLang === 'ar';
+  const p = (patients || []).find(x => x.id === pid);
+  if (!p) return;
+
+  const origin = window.location.origin;
+  const atts = typeof getAttachmentsForPatientOrNid === 'function' ? getAttachmentsForPatientOrNid(p.id, p.nationalId) : [];
+  const imgAtt = atts.find(a => {
+    const ft = String(a?.fileType || a?.file_type || '').toLowerCase();
+    const fn = String(a?.fileName || a?.file_name || a?.url || a?.file_url || '').toLowerCase();
+    return ft.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(fn);
+  });
+
+  let previewImg = imgAtt ? (imgAtt.url || imgAtt.file_url || '') : '';
+  if (!previewImg && Array.isArray(p.drugsList) && p.drugsList.length) {
+    for (const d of p.drugsList) {
+      const meta = typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code, d.name) : {};
+      const candidate = d.imageUrl || meta.imageUrl || '';
+      if (candidate) { previewImg = candidate; break; }
+    }
+  }
+  if (!previewImg) previewImg = `${origin}/og-logo.png`;
+  if (previewImg.startsWith('/')) previewImg = `${origin}${previewImg}`;
+
+  const title = `${p.patientName || p.nationalId}${p.insuranceCompany ? ` (${p.insuranceCompany})` : ''} — MIRS`;
+  const desc = [
+    p.nationalId ? `ID: ${p.nationalId}` : '',
+    p.approvalNumber ? `Apr: ${p.approvalNumber}` : '',
+    p.nextRefillDate ? `Refill: ${p.nextRefillDate}` : ''
+  ].filter(Boolean).join(' • ');
+
+  const shareUrl = `${origin}/api/share?pid=${encodeURIComponent(p.id)}&title=${encodeURIComponent(title)}&desc=${encodeURIComponent(desc)}&img=${encodeURIComponent(previewImg)}`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title, text: desc, url: shareUrl });
+      return;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+    }
+  }
+
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+  } catch (_) {
+    if (typeof copyTextToClipboard === 'function') copyTextToClipboard(shareUrl);
+  }
+  showToast(ar ? '🔗 تم نسخ رابط مشاركة الكارت' : '🔗 Card share link copied!');
+}
+
+function highlightSharedPatientCard(pid) {
+  if (!pid) return;
+  const ar = currentLang === 'ar';
+  const target = (patients || []).find(x => x.id === pid);
+  if (!target) {
+    if (window._mirsInitialLoaded) {
+      showToast(ar ? '⚠️ هذا الكارت غير تابع لهذه الصيدلية' : '⚠️ This card does not belong to this pharmacy');
+    }
+    return;
+  }
+
+  const sEl = document.getElementById('searchInput');
+  if (sEl && sEl.value) sEl.value = '';
+  if (typeof setFilter === 'function') setFilter('all');
+  renderPatients();
+
+  requestAnimationFrame(() => {
+    setTimeout(() => {
+      const cardEl = document.querySelector(`.patient-card[data-patient-id="${CSS.escape(pid)}"]`);
+      if (cardEl) {
+        cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        cardEl.classList.add('card-share-spotlight');
+        setTimeout(() => cardEl.classList.remove('card-share-spotlight'), 10000);
+      }
+    }, 80);
+  });
 }
 
 async function deletePatient(id) {
