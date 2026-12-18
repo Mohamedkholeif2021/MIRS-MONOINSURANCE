@@ -1279,7 +1279,15 @@ function applyMirsRoute(route, opts = {}) {
         const sEl = document.getElementById('searchInput');
         if (sEl) sEl.value = route.q;
       }
-      setFilter(route.filter || 'today');
+      if (route.pid && !route.modal && tab === 'patients') {
+        window._mirsSharedPid = route.pid;
+        const sEl = document.getElementById('searchInput');
+        if (sEl && sEl.value) sEl.value = '';
+        setFilter('all');
+      } else {
+        if (!route.pid) window._mirsSharedPid = '';
+        setFilter(route.filter || 'today');
+      }
     } else if (tab === 'qrdata' && route.q) {
       const qEl = document.getElementById('qrHubSearchInput');
       if (qEl) qEl.value = route.q;
@@ -2356,6 +2364,24 @@ function renderPatients() {
     return;
   }
 
+  if (filtered.length === 0 && !window._mirsSharedPid) {
+    const emptyMsg = currentLang === 'ar' ? 'لا توجد حالات مطابقة للفلتر الحالي.' : 'No matching insurance records for current filter.';
+    container.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:36px; color:var(--text-muted);">${emptyMsg}</div>`;
+    return;
+  }
+
+  // If a shared ?pid= is active, pin that card to the very top so it renders immediately without loading all 250+ cards
+  if (window._mirsSharedPid) {
+    const sharedIdx = filtered.findIndex(x => x.id === window._mirsSharedPid);
+    if (sharedIdx > 0) {
+      const [sharedItem] = filtered.splice(sharedIdx, 1);
+      filtered.unshift(sharedItem);
+    } else if (sharedIdx === -1) {
+      const fallbackItem = (patients || []).find(x => x.id === window._mirsSharedPid);
+      if (fallbackItem) filtered.unshift(fallbackItem);
+    }
+  }
+
   if (filtered.length === 0) {
     const emptyMsg = currentLang === 'ar' ? 'لا توجد حالات مطابقة للفلتر الحالي.' : 'No matching insurance records for current filter.';
     container.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:36px; color:var(--text-muted);">${emptyMsg}</div>`;
@@ -2442,21 +2468,24 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
       ? String(p.generalNote || '').replace(/Branch:\s*[^|]+\|\s*Staff:\s*[^|]+(\|\s*)?/gi, '').trim()
       : '';
 
+    const isSharedSpotlight = !!(window._mirsSharedPid && window._mirsSharedPid === p.id);
+
     return `
-      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''} ${isBlockedRevealed ? 'is-revealed' : ''} ${glowCls}" data-patient-id="${escapeAttr(p.id)}">
+      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''} ${isBlockedRevealed ? 'is-revealed' : ''} ${glowCls} ${isSharedSpotlight ? 'card-share-spotlight' : ''}" data-patient-id="${escapeAttr(p.id)}">
         <div class="patient-card-top">
           <div>
             <div style="font-weight:900; font-size:1.05rem; color:var(--navy-900);" class="bidi-text">
               ${escapeHtml(p.patientName || t('lblInsurancePatient'))}
             </div>
-            <div style="font-size:0.8rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:2px;">
+            <div style="font-size:0.8rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px;">
               <span class="badge badge-navy copy-chip-btn" onclick="copyTextToClipboard('${escapeAttr(p.nationalId)}')" title="${t('btnCopy')}">
                 🪪 <span class="ltr-code">${escapeHtml(p.nationalId)}</span> 📋
               </span>
-              ${p.phoneNumber ? `<span class="ltr-code">📱 ${escapeHtml(p.phoneNumber)}</span>` : ''}
+              ${p.phoneNumber ? `<span class="badge badge-navy copy-chip-btn ltr-code" onclick="copyTextToClipboard('${escapeAttr(p.phoneNumber)}')" title="${t('btnCopy')}">📱 ${escapeHtml(p.phoneNumber)} 📋</span>` : ''}
             </div>
           </div>
           <div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">
+            ${isSharedSpotlight ? `<span class="badge badge-orange" style="border-width:1.5px; box-shadow:0 2px 6px rgba(249,115,22,0.2);">🔗 ${currentLang === 'ar' ? 'الكارت المشار إليه' : 'Shared Card'}</span>` : ''}
             ${isActiveBlue ? `<span class="active-blue-watermark">⚡ ACTIVE</span>` : (opts.batchRole === 'new' ? `<span class="badge" style="background:#16a34a; color:#fff;">✨ NEW</span>` : (p.imported ? `<span class="badge badge-navy">${t('lblImported').toUpperCase()}</span>` : ''))}
             ${isPolicyGlowing ? `<span class="policy-updated-glow-pill">✨ ${currentLang === 'ar' ? 'تم تحديث البوليصة' : 'Policy Updated'}</span>` : ''}
             ${p.inQueue ? `<span class="badge badge-orange">${t('lblQueueHash')}${p.queueNumber}</span>` : ''}
@@ -3207,6 +3236,7 @@ async function sharePatientCardLink(pid) {
 
 function highlightSharedPatientCard(pid) {
   if (!pid) return;
+  window._mirsSharedPid = pid;
   const ar = currentLang === 'ar';
   const target = (patients || []).find(x => x.id === pid);
   if (!target) {
@@ -3218,21 +3248,22 @@ function highlightSharedPatientCard(pid) {
 
   const sEl = document.getElementById('searchInput');
   if (sEl && sEl.value) sEl.value = '';
-  if (typeof setFilter === 'function') setFilter('all');
-  renderPatients();
-  if (typeof loadMorePatientCards === 'function' && !document.querySelector(`.patient-card[data-patient-id="${CSS.escape(pid)}"]`)) {
-    loadMorePatientCards(true);
+  if (currentFilter !== 'all' && typeof setFilter === 'function') {
+    setFilter('all');
   }
+  renderPatients();
+
+  if (window._mirsScrolledPid === pid) return;
+  window._mirsScrolledPid = pid;
 
   requestAnimationFrame(() => {
     setTimeout(() => {
       const cardEl = document.querySelector(`.patient-card[data-patient-id="${CSS.escape(pid)}"]`);
       if (cardEl) {
-        cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         cardEl.classList.add('card-share-spotlight');
-        setTimeout(() => cardEl.classList.remove('card-share-spotlight'), 10000);
+        cardEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
-    }, 80);
+    }, 60);
   });
 }
 
