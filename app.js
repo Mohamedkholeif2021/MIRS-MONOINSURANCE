@@ -2300,7 +2300,7 @@ function renderPatients() {
 
     window._renderedImportBatches = {};
     const coveredNewIds = new Set();
-    let htmlParts = [];
+    const importedItems = [];
 
     for (const b of savedBatches) {
       const bNewIds = (b.newIds || b.ids || []).filter(id => byId.has(id));
@@ -2313,7 +2313,9 @@ function renderPatients() {
       window._renderedImportBatches[b.batchId] = { newIds: bNewIds, linkedActiveIds: bActiveIds };
 
       const totalBatchCards = visibleNew.length + visibleActive.length;
-      htmlParts.push(`
+      importedItems.push({
+        type: 'header',
+        html: `
         <div class="import-batch-group-header">
           <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
             <span style="font-size:0.9rem; font-weight:900; color:#f8fafc;">📅 ${escapeHtml(b.uploadedAtFormatted || '')}</span>
@@ -2328,10 +2330,11 @@ function renderPatients() {
             </button>
           </div>
         </div>
-      `);
+      `
+      });
 
-      visibleNew.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: false, batchRole: 'new' })));
-      visibleActive.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: true, batchRole: 'active' })));
+      visibleNew.forEach(p => importedItems.push({ type: 'card', patient: p, opts: { isActiveBlue: false, batchRole: 'new' } }));
+      visibleActive.forEach(p => importedItems.push({ type: 'card', patient: p, opts: { isActiveBlue: true, batchRole: 'active' } }));
     }
 
     const orphanImported = filtered.filter(p => p.imported && !coveredNewIds.has(p.id));
@@ -2339,7 +2342,9 @@ function renderPatients() {
       const orphanIds = orphanImported.map(p => p.id);
       const orphanBatchId = 'AUTO_ORPHAN';
       window._renderedImportBatches[orphanBatchId] = { newIds: orphanIds, linkedActiveIds: [] };
-      htmlParts.push(`
+      importedItems.push({
+        type: 'header',
+        html: `
         <div class="import-batch-group-header">
           <div>
             <div style="font-size:1rem; font-weight:900;">📁 ${isAr ? 'ملفات مستوردة أخرى' : 'Other Imported Records'}</div>
@@ -2349,18 +2354,34 @@ function renderPatients() {
             <i class="fa-solid fa-trash"></i> ${isAr ? 'مسح المجموعة' : 'Delete Group'}
           </button>
         </div>
-      `);
-      orphanImported.forEach(p => htmlParts.push(renderPatientCardHtml(p, weekStr, { isActiveBlue: false })));
+      `
+      });
+      orphanImported.forEach(p => importedItems.push({ type: 'card', patient: p, opts: { isActiveBlue: false } }));
     }
 
-    if (htmlParts.length === 0) {
+    if (importedItems.length === 0) {
       const emptyMsg = isAr ? 'لا توجد حالات مستوردة مطابقة للفلتر الحالي.' : 'No matching imported records.';
       container.innerHTML = `<div class="card" style="grid-column:1/-1; text-align:center; padding:36px; color:var(--text-muted);">${emptyMsg}</div>`;
       return;
     }
 
-    container.innerHTML = htmlParts.join('');
+    const IMPORTED_BATCH_SIZE = 30;
+    const initialImported = importedItems.slice(0, IMPORTED_BATCH_SIZE);
+    window._mirsPendingFiltered = { mode: 'imported', list: importedItems, weekStr, rendered: initialImported.length };
+
+    let importedHtml = initialImported.map(it => it.type === 'header' ? it.html : renderPatientCardHtml(it.patient, weekStr, it.opts)).join('');
+    if (importedItems.length > initialImported.length) {
+      const rem = importedItems.length - initialImported.length;
+      importedHtml += `<div id="mirsLoadMoreWrap" style="grid-column:1/-1; text-align:center; padding:16px;">
+        <button type="button" class="btn btn-outline" onclick="loadMorePatientCards()" style="min-width:220px; font-weight:800;">
+          ⬇️ ${isAr ? `عرض المزيد (${rem} متبقي)` : `Load More (${rem} remaining)`}
+        </button>
+      </div>`;
+    }
+
+    container.innerHTML = importedHtml;
     renderInlineInvoiceBarcodes();
+    setupLoadMoreObserver();
     return;
   }
 
@@ -2410,7 +2431,8 @@ function loadMorePatientCards(renderAll = false) {
   const st = window._mirsPendingFiltered;
   const container = document.getElementById('patientsContainer');
   if (!st || !container || st.rendered >= st.list.length) return;
-  const nextCount = renderAll ? st.list.length : Math.min(st.list.length, st.rendered + 40);
+  const step = st.mode === 'imported' ? 30 : 40;
+  const nextCount = renderAll ? st.list.length : Math.min(st.list.length, st.rendered + step);
   const slice = st.list.slice(st.rendered, nextCount);
   st.rendered = nextCount;
 
@@ -2418,7 +2440,9 @@ function loadMorePatientCards(renderAll = false) {
   if (wrap) wrap.remove();
 
   const temp = document.createElement('div');
-  temp.innerHTML = slice.map(p => renderPatientCardHtml(p, st.weekStr, { isActiveBlue: false })).join('');
+  temp.innerHTML = st.mode === 'imported'
+    ? slice.map(it => it.type === 'header' ? it.html : renderPatientCardHtml(it.patient, st.weekStr, it.opts)).join('')
+    : slice.map(p => renderPatientCardHtml(p, st.weekStr, { isActiveBlue: false })).join('');
   const frag = document.createDocumentFragment();
   while (temp.firstChild) frag.appendChild(temp.firstChild);
   container.appendChild(frag);
@@ -4939,7 +4963,7 @@ function renderQrDataHub() {
   };
 
   window._lbGalleries = window._lbGalleries || {};
-  container.innerHTML = filtered.map((entry, entryIdx) => {
+  const renderQrHubEntry = (entry, entryIdx) => {
     const totalItems = (entry.items || []).reduce((sum, it) => sum + (it.qrs?.length || 0), 0);
     const gKey = `qrhub_${entryIdx}`;
     window._lbGalleries[gKey] = (entry.items || []).map(it => ({
@@ -4998,7 +5022,57 @@ function renderQrDataHub() {
           </div>`).join('')}
       </div>
     </div>`;
-  }).join('');
+  };
+
+  const QR_BATCH_SIZE = 25;
+  const initialQr = filtered.slice(0, QR_BATCH_SIZE);
+  window._mirsPendingQrHub = { list: filtered, rendered: initialQr.length, renderFn: renderQrHubEntry, containerId: container.id };
+  let qrOut = initialQr.map((entry, idx) => renderQrHubEntry(entry, idx)).join('');
+  if (filtered.length > initialQr.length) {
+    const rem = filtered.length - initialQr.length;
+    qrOut += `<div id="mirsQrLoadMoreWrap" style="grid-column:1/-1; text-align:center; padding:16px;">
+      <button type="button" class="btn btn-outline" onclick="loadMoreQrHubCards()" style="min-width:220px; font-weight:800;">
+        ⬇️ ${currentLang === 'ar' ? `عرض المزيد (${rem} متبقي)` : `Load More (${rem} remaining)`}
+      </button>
+    </div>`;
+  }
+  container.innerHTML = qrOut;
+  setupQrLoadMoreObserver();
+}
+
+function loadMoreQrHubCards() {
+  const st = window._mirsPendingQrHub;
+  const container = st ? document.getElementById(st.containerId) : null;
+  if (!st || !container || st.rendered >= st.list.length) return;
+  const start = st.rendered;
+  const next = Math.min(st.list.length, start + 25);
+  st.rendered = next;
+  const wrap = document.getElementById('mirsQrLoadMoreWrap');
+  if (wrap) wrap.remove();
+  const temp = document.createElement('div');
+  temp.innerHTML = st.list.slice(start, next).map((entry, i) => st.renderFn(entry, start + i)).join('');
+  const frag = document.createDocumentFragment();
+  while (temp.firstChild) frag.appendChild(temp.firstChild);
+  container.appendChild(frag);
+  if (st.rendered < st.list.length) {
+    const rem = st.list.length - st.rendered;
+    const moreDiv = document.createElement('div');
+    moreDiv.id = 'mirsQrLoadMoreWrap';
+    moreDiv.style.cssText = 'grid-column:1/-1; text-align:center; padding:16px;';
+    moreDiv.innerHTML = `<button type="button" class="btn btn-outline" onclick="loadMoreQrHubCards()" style="min-width:220px; font-weight:800;">⬇️ ${currentLang === 'ar' ? `عرض المزيد (${rem} متبقي)` : `Load More (${rem} remaining)`}</button>`;
+    container.appendChild(moreDiv);
+    setupQrLoadMoreObserver();
+  }
+}
+
+function setupQrLoadMoreObserver() {
+  if (window._mirsQrLoadMoreObs) window._mirsQrLoadMoreObs.disconnect();
+  const wrap = document.getElementById('mirsQrLoadMoreWrap');
+  if (!wrap || typeof IntersectionObserver === 'undefined') return;
+  window._mirsQrLoadMoreObs = new IntersectionObserver((entries) => {
+    if (entries.some(e => e.isIntersecting)) loadMoreQrHubCards();
+  }, { rootMargin: '300px' });
+  window._mirsQrLoadMoreObs.observe(wrap);
 }
 
 async function deleteQrSessionGroup(idsCsv) {
