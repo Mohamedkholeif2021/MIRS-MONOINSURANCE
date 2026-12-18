@@ -642,41 +642,71 @@ body {
   align-items: flex-start;
   gap: 8px;
   margin: -18px -18px 0 -18px;
-  padding: 12px 16px;
-  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 60%, #eff6ff 100%);
-  border-bottom: 1.5px solid #bae6fd;
+  padding: 13px 16px;
+  background: linear-gradient(135deg, #0b1f3a 0%, #0f294a 55%, #1e3a8a 100%);
+  border-bottom: 2.5px solid #3b82f6;
   border-radius: 13px 13px 0 0;
+  color: #ffffff;
+}
+
+.patient-card-top .bidi-text {
+  color: #ffffff !important;
+}
+
+.patient-card-top .badge-navy {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.patient-card-top .badge-navy.copy-chip-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.patient-card-top .badge-orange {
+  background: #f97316;
+  color: #ffffff;
+  border-color: #fb923c;
+}
+
+.patient-card-top .badge-red {
+  background: #ef4444;
+  color: #ffffff;
+  border-color: #fca5a5;
 }
 
 .patient-card.is-blocked .patient-card-top {
-  background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
-  border-bottom-color: #fecaca;
+  background: linear-gradient(135deg, #450a0a 0%, #7f1d1d 100%);
+  border-bottom-color: #ef4444;
 }
 
 .patient-card.card-due-today .patient-card-top {
-  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
-  border-bottom-color: #fed7aa;
+  border-bottom-color: #f97316;
 }
 
 .patient-card.card-overdue .patient-card-top {
-  background: linear-gradient(135deg, #fef2f2 0%, #ffe4e6 100%);
-  border-bottom-color: #fecdd3;
+  border-bottom-color: #ef4444;
 }
 
 .patient-card.card-share-spotlight {
-  border: 3px solid #f97316 !important;
-  box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.25), 0 14px 32px rgba(249, 115, 22, 0.22) !important;
-  animation: mirsShareSpotlight 1.4s ease-in-out 3;
+  border: 3.5px solid #f97316 !important;
+  box-shadow: 0 0 0 7px rgba(249, 115, 22, 0.34), 0 0 28px 6px rgba(249, 115, 22, 0.35), 0 18px 42px rgba(15, 41, 74, 0.22) !important;
+  animation: mirsShareSpotlight 1.3s ease-in-out 4;
 }
 
 .patient-card.card-share-spotlight .patient-card-top {
-  background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%) !important;
-  border-bottom: 2px solid #fb923c !important;
+  background: linear-gradient(135deg, #0f294a 0%, #1e3a8a 65%, #c2410c 100%) !important;
+  border-bottom: 3px solid #fb923c !important;
 }
 
 @keyframes mirsShareSpotlight {
-  0%, 100% { box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.25), 0 14px 32px rgba(249, 115, 22, 0.22); }
-  50% { box-shadow: 0 0 0 8px rgba(249, 115, 22, 0.42), 0 18px 40px rgba(249, 115, 22, 0.32); }
+  0%, 100% {
+    box-shadow: 0 0 0 6px rgba(249, 115, 22, 0.32), 0 0 24px 4px rgba(249, 115, 22, 0.32), 0 16px 36px rgba(15, 41, 74, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(249, 115, 22, 0.52), 0 0 42px 10px rgba(249, 115, 22, 0.48), 0 20px 48px rgba(249, 115, 22, 0.32);
+  }
 }
 
 .badge {
