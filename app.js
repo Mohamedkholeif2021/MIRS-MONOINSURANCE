@@ -925,7 +925,7 @@ async function enterAuthenticatedApp() {
   setTimeout(checkAndShowExtensionBanner, 500);
 }
 
-const MIRS_REQUIRED_EXT_VERSION = '1.4.0';
+const MIRS_REQUIRED_EXT_VERSION = '1.5.0';
 
 function compareSemver(a, b) {
   const pa = String(a || '0').split('.').map(n => parseInt(n, 10) || 0);
@@ -1627,22 +1627,10 @@ async function openQuickIaPolicyCheck() {
 }
 
 let _iaPopupRef = null;
-function openIaPortalWithId() {
-  const id = (chiActiveNationalId || document.getElementById('nationalId')?.value || '').trim();
-  try { window.postMessage({ type: 'MIRS_SET_EXPECTED_ID', nationalId: id }, '*'); } catch {}
-  if (id && typeof copyTextToClipboard === 'function') {
-    copyTextToClipboard(id);
-    showToast(currentLang === 'ar' ? `📋 تم نسخ الهوية (${id}) — الصقها في نافذة هيئة التأمين` : `📋 Copied ID (${id}) — paste in IA Portal`);
-  }
-  const hasExt = document.documentElement.dataset.mirsExtActive === '1';
-  const w = Math.min(920, Math.floor((window.screen?.availWidth || 1200) * 0.65));
-  const h = Math.min(780, Math.floor((window.screen?.availHeight || 900) * 0.85));
-  const left = Math.max(0, Math.floor(((window.screen?.availWidth || 1200) - w) / 2));
-  const top = Math.max(0, Math.floor(((window.screen?.availHeight || 900) - h) / 2));
+function openIaPortalFallbackWindow(w, h, left, top, hasExt) {
   const features = hasExt ? `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes` : '';
-
   try {
-    const winName = hasExt ? 'MIRS_IA_PORTAL' : ('MIRS_IA_' + Date.now());
+    const winName = 'MIRS_IA_' + Date.now();
     _iaPopupRef = features
       ? window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', winName, features)
       : window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', winName);
@@ -1654,6 +1642,61 @@ function openIaPortalWithId() {
   } catch {
     window.open('https://www.ia.gov.sa/en/CheckHealthInsurance', '_blank');
   }
+}
+
+function openIaPortalWithId() {
+  const id = (chiActiveNationalId || document.getElementById('nationalId')?.value || '').trim();
+  try { window.postMessage({ type: 'MIRS_SET_EXPECTED_ID', nationalId: id }, '*'); } catch {}
+  if (id && typeof copyTextToClipboard === 'function') {
+    copyTextToClipboard(id);
+    showToast(currentLang === 'ar' ? `📋 تم نسخ الهوية (${id}) — الصقها في نافذة هيئة التأمين` : `📋 Copied ID (${id}) — paste in IA Portal`);
+  }
+  const hasExt = document.documentElement.dataset.mirsExtActive === '1';
+  const installedVer = document.documentElement.dataset.mirsExtVersion || '0.0.0';
+  const w = Math.min(920, Math.floor((window.screen?.availWidth || 1200) * 0.65));
+  const h = Math.min(780, Math.floor((window.screen?.availHeight || 900) * 0.85));
+  const left = Math.max(0, Math.floor(((window.screen?.availWidth || 1200) - w) / 2));
+  const top = Math.max(0, Math.floor(((window.screen?.availHeight || 900) - h) / 2));
+
+  if (hasExt && compareSemver(installedVer, '1.5.0') >= 0) {
+    const requestId = 'ia_open_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    let settled = false;
+    const onAck = (event) => {
+      if (event?.source !== window || event?.data?.type !== 'MIRS_OPEN_IA_PORTAL_ACK') return;
+      if (event.data.requestId !== requestId) return;
+      settled = true;
+      window.removeEventListener('message', onAck);
+      if (!event.data.ok) {
+        openIaPortalFallbackWindow(w, h, left, top, hasExt);
+      }
+    };
+    window.addEventListener('message', onAck);
+    try {
+      window.postMessage({
+        type: 'MIRS_OPEN_IA_PORTAL',
+        requestId,
+        nationalId: id,
+        width: w,
+        height: h,
+        left,
+        top
+      }, '*');
+    } catch {
+      settled = true;
+      window.removeEventListener('message', onAck);
+      openIaPortalFallbackWindow(w, h, left, top, hasExt);
+      return;
+    }
+    setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onAck);
+      openIaPortalFallbackWindow(w, h, left, top, hasExt);
+    }, 700);
+    return;
+  }
+
+  openIaPortalFallbackWindow(w, h, left, top, hasExt);
 }
 
 function buildIaPolicyCardHtml({ company, policyNumber, nationalId, beneficiaryType, beneficiaryNumber, className, networkNum, deductible, maxLimit, uploadDate, startDate, endDate }) {
