@@ -327,13 +327,20 @@
           </div>
           <i class="fa-solid fa-id-card-clip fa-xl" style="color: #dc2626;"></i>
         </div>
+        <div class="stat-card stat-milk" onclick="setFilter('milk')">
+          <div>
+            <div class="stat-value" id="statMilk">0</div>
+            <div class="stat-label" data-i18n="statMilk">Milk</div>
+          </div>
+          <i class="fa-solid fa-baby fa-xl" style="color: #0284c7;"></i>
+        </div>
       </div>
 
       <div class="card">
         <div class="form-grid" style="align-items: end;">
           <div class="form-group" style="grid-column: span 2;">
-            <label class="form-label" data-i18n="searchLabel">Quick Search (National ID / Approval # / Policy # / Name / Phone)</label>
-            <input type="text" id="searchInput" class="form-input bidi-text" placeholder="Search by ID, Approval #, Policy #, or Patient Name..." data-i18n-placeholder="phSearchMain" oninput="renderPatients()" />
+            <label class="form-label" data-i18n="searchLabel">Quick Search (ID / Approval # / Policy # / Name / Phone / Note)</label>
+            <input type="text" id="searchInput" class="form-input bidi-text" placeholder="Search by ID, Approval #, Policy #, Name, or Note (e.g. milk)..." data-i18n-placeholder="phSearchMain" oninput="renderPatients()" />
           </div>
           <div class="form-group">
             <label class="form-label" data-i18n="lblCompany">Insurance Company</label>
@@ -359,6 +366,7 @@
           <button class="filter-chip" data-filter="policy_expiring" onclick="setFilter('policy_expiring')" data-i18n="filterPolExpSoon">⏳ Policy Expiring</button>
           <button class="filter-chip" data-filter="policy_expired" onclick="setFilter('policy_expired')" data-i18n="filterPolExpired">🚫 Policy Expired</button>
           <button class="filter-chip" data-filter="imported" onclick="setFilter('imported')" data-i18n="filterImported">📥 Imported</button>
+          <button class="filter-chip" data-filter="milk" onclick="setFilter('milk')" data-i18n="filterMilk">🥛 Milk</button>
           <button class="filter-chip" data-filter="blocked" onclick="setFilter('blocked')" data-i18n="filterBlocked">⛔ Blocked</button>
         </div>
 

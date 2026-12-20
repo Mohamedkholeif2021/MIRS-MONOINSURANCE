@@ -1400,21 +1400,30 @@ body {
   border-inline-start: none;
   box-shadow: 0 8px 20px rgba(249, 115, 22, 0.28);
 }
+.stat-card.stat-milk {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+  border: none;
+  border-inline-start: none;
+  box-shadow: 0 8px 20px rgba(14, 165, 233, 0.28);
+}
 .stat-card.stat-navy .stat-value,
 .stat-card.stat-today-green .stat-value,
 .stat-card.stat-upcoming .stat-value,
 .stat-card.stat-overdue .stat-value,
 .stat-card.stat-policy-red .stat-value,
+.stat-card.stat-milk .stat-value,
 .stat-card.stat-navy .stat-label,
 .stat-card.stat-today-green .stat-label,
 .stat-card.stat-upcoming .stat-label,
 .stat-card.stat-overdue .stat-label,
 .stat-card.stat-policy-red .stat-label,
+.stat-card.stat-milk .stat-label,
 .stat-card.stat-navy i,
 .stat-card.stat-today-green i,
 .stat-card.stat-upcoming i,
 .stat-card.stat-overdue i,
-.stat-card.stat-policy-red i {
+.stat-card.stat-policy-red i,
+.stat-card.stat-milk i {
   color: #ffffff !important;
 }
 .stat-card[class*="stat-"] .stat-label {

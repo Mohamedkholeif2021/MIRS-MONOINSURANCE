@@ -45,7 +45,8 @@ const I18N = {
     statUpcoming: 'Upcoming (7 Days)',
     statOverdue: 'Overdue Refill',
     statPolicyAlert: 'Policy Expired / Soon',
-    searchLabel: 'Quick Search (National ID / Approval # / Policy # / Name / Phone)',
+    statMilk: 'Milk',
+    searchLabel: 'Quick Search (ID / Approval # / Policy # / Name / Phone / Note)',
     fromDate: 'Refill From',
     toDate: 'Refill To',
     filterAll: 'All',
@@ -55,6 +56,7 @@ const I18N = {
     filterPolExpSoon: '⏳ Policy Expiring',
     filterPolExpired: '🚫 Policy Expired',
     filterImported: '📥 Imported',
+    filterMilk: '🥛 Milk',
     filterBlocked: '⛔ Blocked',
     btnDueToQueue: 'Send Due Today to Queue',
     btnClearFilters: 'Reset Filters',
@@ -112,7 +114,7 @@ const I18N = {
     scannerSub: 'Grouped Drug & Full-QR Scanner',
     btnReactivateCam: 'Activate Cam',
     btnSaveSession: 'Save Session',
-    phSearchMain: 'Search by ID, Approval #, Policy #, or Patient Name...',
+    phSearchMain: 'Search by ID, Approval #, Policy #, Name, or Note (e.g. milk)...',
     phNationalId: '10xxxxxxxx',
     phPolicyNum: 'e.g. POL-2026-88412',
     phCompany: 'Tawuniya / Bupa / Medgulf...',
@@ -315,7 +317,8 @@ const I18N = {
     statUpcoming: 'قادم (7 أيام)',
     statOverdue: 'متأخر عن الـ Refill',
     statPolicyAlert: 'بوليصة منتهية / قاربت',
-    searchLabel: 'بحث سريع (الهوية / رقم الموافقة / رقم البوليصة / الاسم / الجوال)',
+    statMilk: 'حليب (Milk)',
+    searchLabel: 'بحث سريع (الهوية / الموافقة / البوليصة / الاسم / الجوال / الملاحظة)',
     fromDate: 'من تاريخ Refill',
     toDate: 'إلى تاريخ Refill',
     filterAll: 'الكل',
@@ -325,6 +328,7 @@ const I18N = {
     filterPolExpSoon: '⏳ بوليصة تنتهي قريباً',
     filterPolExpired: '🚫 بوليصة منتهية',
     filterImported: '📥 مستورد',
+    filterMilk: '🥛 حليب (Milk)',
     filterBlocked: '⛔ محظور',
     btnDueToQueue: 'تحويل مستحقي اليوم للطابور',
     btnClearFilters: 'مسح الفلاتر',
@@ -382,7 +386,7 @@ const I18N = {
     scannerSub: 'ماسح الأدوية والـ QR المجمّع',
     btnReactivateCam: 'تنشيط الكاميرا',
     btnSaveSession: 'حفظ الجلسة',
-    phSearchMain: 'ابحث بالهوية، رقم الموافقة، البوليصة، أو اسم المريض...',
+    phSearchMain: 'ابحث بالهوية، الموافقة، البوليصة، الاسم، أو الملاحظة (مثلاً milk)...',
     phNationalId: '10xxxxxxxx',
     phPolicyNum: 'مثال: POL-2026-88412',
     phCompany: 'التعاونية / بوبا / ميدغلف...',
@@ -2186,7 +2190,7 @@ async function savePatientForm(e, alsoAddToQueue = false) {
     refillPeriod: Math.min(84, selectedRefillDays),
     nextRefillDate: document.getElementById('nextRefillDate').value,
     sensorReminder: '',
-    generalNote: document.getElementById('generalNote').value.trim(),
+    generalNote: ensureMilkNoteIfNeeded(document.getElementById('generalNote').value.trim(), formDrugsList),
     approvalsList: extraApprovals,
     drugsList: [...formDrugsList],
     inQueue: alsoAddToQueue ? true : (existing?.inQueue || false),
@@ -2296,6 +2300,8 @@ function renderPatients() {
     const st = getPolicyStatus(p.policyStartDate, p.policyEndDate).state;
     return st === 'expired' || st === 'expiring';
   }).length;
+  const statMilkEl = document.getElementById('statMilk');
+  if (statMilkEl) statMilkEl.textContent = patients.filter(p => isMilkPatient(p)).length;
 
   populateCompanyFilterDropdown();
   const q = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
@@ -2304,10 +2310,7 @@ function renderPatients() {
   const dTo = document.getElementById('filterDateTo')?.value || '';
 
   const filtered = patients.filter(p => {
-    if (q) {
-      const hay = `${p.nationalId} ${p.patientName} ${p.approvalNumber} ${p.policyNumber} ${p.invoiceNumber} ${p.insuranceCompany} ${p.phoneNumber}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
+    if (q && !patientMatchesSearch(p, q)) return false;
     if (fComp && (p.insuranceCompany || '').trim().toLowerCase() !== fComp) return false;
     if (dFrom && p.nextRefillDate < dFrom) return false;
     if (dTo && p.nextRefillDate > dTo) return false;
@@ -2319,6 +2322,7 @@ function renderPatients() {
     if (currentFilter === 'policy_expiring') return polState === 'expiring';
     if (currentFilter === 'policy_expired') return polState === 'expired';
     if (currentFilter === 'imported') return p.imported;
+    if (currentFilter === 'milk') return isMilkPatient(p);
     if (currentFilter === 'blocked') return p.isBlocked;
     return true;
   });
@@ -2331,10 +2335,7 @@ function renderPatients() {
     const byId = new Map(patients.map(p => [p.id, p]));
     const matchesSearchAndMeta = (p) => {
       if (!p) return false;
-      if (q) {
-        const hay = `${p.nationalId} ${p.patientName} ${p.approvalNumber} ${p.policyNumber} ${p.invoiceNumber} ${p.insuranceCompany} ${p.phoneNumber}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+      if (q && !patientMatchesSearch(p, q)) return false;
       if (fComp && (p.insuranceCompany || '').trim().toLowerCase() !== fComp) return false;
       if (dFrom && p.nextRefillDate < dFrom) return false;
       if (dTo && p.nextRefillDate > dTo) return false;
@@ -2791,6 +2792,53 @@ function appendNotePreset(inputId, presetText) {
   const cur = el.value.trim();
   if (cur.toLowerCase().includes(presetText.toLowerCase())) return;
   el.value = cur ? `${cur} | ${presetText}` : presetText;
+}
+
+// ==================== Milk Classification Helpers ====================
+function isMilkDrug(d) {
+  if (!d) return false;
+  const meta = d.code && typeof resolveProductMeta === 'function' ? resolveProductMeta(d.code, d.name) : {};
+  const clsText = [
+    d.activeIngredient,
+    d.category,
+    d.class,
+    d.itemClass,
+    meta && meta.activeIngredient
+  ].filter(Boolean).join(' ').toLowerCase();
+  if (!clsText) return false;
+  return /\bmilk\b/.test(clsText) || clsText.includes('milk formula');
+}
+
+function patientHasMilkDrug(p) {
+  return !!(p && Array.isArray(p.drugsList) && p.drugsList.some(isMilkDrug));
+}
+
+function patientHasMilkNote(p) {
+  if (!p) return false;
+  const note = String(p.generalNote || '').toLowerCase();
+  return /\bmilk\b/.test(note) || note.includes('حليب');
+}
+
+function isMilkPatient(p) {
+  return patientHasMilkDrug(p) || patientHasMilkNote(p);
+}
+
+function ensureMilkNoteIfNeeded(noteStr, drugsList) {
+  const base = String(noteStr || '').trim();
+  const hasMilk = Array.isArray(drugsList) && drugsList.some(isMilkDrug);
+  if (!hasMilk) return base;
+  if (/\bmilk\b/i.test(base)) return base;
+  return base ? `${base} | Milk` : 'Milk';
+}
+
+function patientMatchesSearch(p, q) {
+  const extraNotes = Array.isArray(p.approvalsList)
+    ? p.approvalsList.map(a => `${a.approvalNumber || ''} ${a.note || ''}`).join(' ')
+    : '';
+  const hay = `${p.nationalId || ''} ${p.patientName || ''} ${p.approvalNumber || ''} ${p.policyNumber || ''} ${p.invoiceNumber || ''} ${p.insuranceCompany || ''} ${p.phoneNumber || ''} ${p.generalNote || ''} ${extraNotes}`.toLowerCase();
+  if (hay.includes(q)) return true;
+  if ((q.includes('milk') || q.includes('حليب')) && patientHasMilkDrug(p)) return true;
+  return false;
 }
 
 async function appendCardNotePreset(patientId, presetText) {
@@ -3921,6 +3969,8 @@ async function handleSaveScannedSessionToMirs(session) {
         formDrugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qty: g.qrs.length || 1, qrs: g.qrs });
       }
     });
+    const gnEl = document.getElementById('generalNote');
+    if (gnEl) gnEl.value = ensureMilkNoteIfNeeded(gnEl.value, formDrugsList);
     renderFormDrugsPreview();
     showToast('✅ Scanned drugs attached to this form');
   } else if (session.targetType === 'patient' && session.targetPatientId) {
@@ -3936,6 +3986,7 @@ async function handleSaveScannedSessionToMirs(session) {
           p.drugsList.push({ code: g.code, name: g.name, activeIngredient: g.activeIngredient, imageUrl: g.imageUrl || '', qty: g.qrs.length || 1, qrs: g.qrs });
         }
       });
+      p.generalNote = ensureMilkNoteIfNeeded(p.generalNote, p.drugsList);
       await persistPatient(p);
       showToast(`✅ Saved directly to ${p.patientName || p.nationalId} (Apr: ${p.approvalNumber || '—'})`);
     }
@@ -3997,14 +4048,19 @@ function searchDrugsForPicker() {
 }
 
 async function addPickedDrug(code, name) {
+  const meta = typeof resolveProductMeta === 'function' ? resolveProductMeta(code, name) : {};
+  const activeIngredient = meta.activeIngredient || '';
   if (drugPickerTarget.type === 'form') {
-    formDrugsList.push({ code, name, activeIngredient: '', qrs: [] });
+    formDrugsList.push({ code, name, activeIngredient, imageUrl: meta.imageUrl || '', qrs: [] });
+    const gnEl = document.getElementById('generalNote');
+    if (gnEl) gnEl.value = ensureMilkNoteIfNeeded(gnEl.value, formDrugsList);
     renderFormDrugsPreview();
   } else if (drugPickerTarget.patientId) {
     const p = patients.find(x => x.id === drugPickerTarget.patientId);
     if (p) {
       p.drugsList = p.drugsList || [];
-      p.drugsList.push({ code, name, activeIngredient: '', qrs: [] });
+      p.drugsList.push({ code, name, activeIngredient, imageUrl: meta.imageUrl || '', qrs: [] });
+      p.generalNote = ensureMilkNoteIfNeeded(p.generalNote, p.drugsList);
       await persistPatient(p);
       refreshAllViews();
     }
@@ -4304,6 +4360,7 @@ function buildImportRecords(rawRows) {
   for (const rec of grouped.values()) {
     const acuteInfo = typeof analyzeDrugsAcute === 'function' ? analyzeDrugsAcute(rec.drugsList) : { acuteCount: 0, total: 0, allAcute: false };
     rec._acuteInfo = acuteInfo;
+    rec.generalNote = ensureMilkNoteIfNeeded(rec.generalNote, rec.drugsList);
     if (autoSkipAcute && acuteInfo.allAcute) continue;
 
     const nidK = String(rec.nationalId || '').trim().toLowerCase();
@@ -4526,6 +4583,7 @@ async function confirmImportRows() {
         existing.nextRefillDate = r.nextRefillDate || existing.nextRefillDate;
         if (r.drugsList && r.drugsList.length) existing.drugsList = r.drugsList;
         if (r.generalNote) existing.generalNote = r.generalNote;
+        existing.generalNote = ensureMilkNoteIfNeeded(existing.generalNote, existing.drugsList);
         // Keep existing.imported untouched so original Active/Overdue/Due Today record stays safe
         recordsToPersist.push(existing);
         linkedActiveIds.push(existing.id);
@@ -4548,7 +4606,7 @@ async function confirmImportRows() {
       dispensingDate: r.dispensingDate || formatLocalYMD(new Date()),
       refillPeriod: Math.min(84, Number(r.refillPeriod || 28)),
       nextRefillDate: r.nextRefillDate || formatLocalYMD(new Date()),
-      generalNote: r.generalNote || '',
+      generalNote: ensureMilkNoteIfNeeded(r.generalNote || '', r.drugsList || []),
       drugsList: r.drugsList || [],
       imported: true,
       createdAt: new Date().toISOString()
@@ -6406,13 +6464,16 @@ function getDmDrugsArray() {
 function syncDmAfterChange() {
   renderDmAttachedList();
   if (dmTarget.type === 'form') {
+    const gnEl = document.getElementById('generalNote');
+    if (gnEl) gnEl.value = ensureMilkNoteIfNeeded(gnEl.value, formDrugsList);
     renderFormDrugsPreview();
   } else {
     const p = patients.find(x => x.id === dmTarget.patientId);
-    requestAnimationFrame(() => refreshAllViews());
     if (p) {
+      p.generalNote = ensureMilkNoteIfNeeded(p.generalNote, p.drugsList);
       persistPatient(p).catch(err => console.error('Background persistPatient error:', err));
     }
+    requestAnimationFrame(() => refreshAllViews());
   }
 }
 
