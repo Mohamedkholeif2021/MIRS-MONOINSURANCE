@@ -2537,9 +2537,10 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
       : '';
 
     const isSharedSpotlight = !!(window._mirsSharedPid && window._mirsSharedPid === p.id);
+    const isMilkCard = typeof isMilkPatient === 'function' && isMilkPatient(p);
 
     return `
-      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${p.isBlocked ? 'is-blocked' : ''} ${isBlockedRevealed ? 'is-revealed' : ''} ${glowCls} ${isSharedSpotlight ? 'card-share-spotlight' : ''}" data-patient-id="${escapeAttr(p.id)}">
+      <div class="patient-card ${cardStatusCls} ${p.imported && !isActiveBlue ? 'card-imported' : ''} ${isActiveBlue ? 'card-active-blue' : ''} ${acuteInfo.allAcute ? 'card-acute-all' : ''} ${isMilkCard ? 'card-milk' : ''} ${p.isBlocked ? 'is-blocked' : ''} ${isBlockedRevealed ? 'is-revealed' : ''} ${glowCls} ${isSharedSpotlight ? 'card-share-spotlight' : ''}" data-patient-id="${escapeAttr(p.id)}">
         <div class="patient-card-top">
           <div>
             <div style="font-weight:900; font-size:1.05rem; color:var(--navy-900);" class="bidi-text">
@@ -2553,6 +2554,7 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
             </div>
           </div>
           <div style="display:flex; gap:4px; flex-wrap:wrap; align-items:center;">
+            ${isMilkCard ? `<span class="milk-card-badge">🥛 ${currentLang === 'ar' ? 'كارت حليب' : 'MILK'}</span>` : ''}
             ${isSharedSpotlight ? `<span class="badge badge-orange" style="border-width:1.5px; box-shadow:0 2px 6px rgba(249,115,22,0.2);">🔗 ${currentLang === 'ar' ? 'الكارت المشار إليه' : 'Shared Card'}</span>` : ''}
             ${isActiveBlue ? `<span class="active-blue-watermark">⚡ ACTIVE</span>` : (opts.batchRole === 'new' ? `<span class="badge" style="background:#16a34a; color:#fff;">✨ NEW</span>` : (p.imported ? `<span class="badge badge-navy">${t('lblImported').toUpperCase()}</span>` : ''))}
             ${isPolicyGlowing ? `<span class="policy-updated-glow-pill">✨ ${currentLang === 'ar' ? 'تم تحديث البوليصة' : 'Policy Updated'}</span>` : ''}
@@ -4208,17 +4210,41 @@ function processImportedFile(file) {
   reader.onload = (ev) => {
     try {
       let rawRows = [];
+      let importOpts = {};
       if (file.name.toLowerCase().endsWith('.json')) {
         const parsed = JSON.parse(ev.target.result);
         rawRows = Array.isArray(parsed) ? parsed : [];
       } else {
         const wb = XLSX.read(ev.target.result, { type: 'array', cellDates: true });
-        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const detailsName = wb.SheetNames.find(n => String(n || '').trim().toLowerCase() === 'details');
+        const summaryName = wb.SheetNames.find(n => String(n || '').trim().toLowerCase() === 'summary');
+        const targetSheetName = detailsName || wb.SheetNames[0];
+        const sheet = wb.Sheets[targetSheetName];
         rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+        if (summaryName && wb.Sheets[summaryName]) {
+          const summaryRows = XLSX.utils.sheet_to_json(wb.Sheets[summaryName], { defval: '' });
+          const summaryCommentsMap = {};
+          for (const sr of summaryRows) {
+            const comment = String(sr['Comments'] || '').trim();
+            if (!comment) continue;
+            const lid = String(sr['Loyalty Customer ID'] || '').trim();
+            const mid = String(sr['Membership ID'] || '').trim();
+            if (lid) summaryCommentsMap[`LID:${lid}`] = comment;
+            if (mid) summaryCommentsMap[`MID:${mid}`] = comment;
+          }
+          importOpts = {
+            sheetName: targetSheetName,
+            hasSummarySheet: true,
+            summaryCommentsMap
+          };
+        } else {
+          importOpts = { sheetName: targetSheetName, hasSummarySheet: false };
+        }
       }
 
       pendingImportFileName = file.name;
-      pendingImportRows = buildImportRecords(rawRows);
+      pendingImportRows = buildImportRecords(rawRows, importOpts);
       renderImportPreview();
     } catch (err) {
       console.error('Import error:', err);
@@ -4229,12 +4255,14 @@ function processImportedFile(file) {
   else reader.readAsArrayBuffer(file);
 }
 
-function buildImportRecords(rawRows) {
+function buildImportRecords(rawRows, opts = {}) {
   if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
 
-  // Detect Al-Dawaa Invoices Details export format
-  const sample = rawRows.find(r => r && typeof r === 'object' && ('Insurance Approval' in r || 'Membership ID' in r || 'Loyalty Name' in r));
-  const isAldawaaInvoices = !!sample;
+  // Format 1: Old Al-Dawaa Invoices Details export (has 'Insurance Approval')
+  const isAldawaaInvoices = rawRows.some(r => r && typeof r === 'object' && 'Insurance Approval' in r);
+  // Format 2: New 2-sheet Sales Invoices export (Summary + Details: has 'Trx Number' + 'Item Class' / 'Category Level A')
+  const isSalesInvoicesDetails = !isAldawaaInvoices && rawRows.some(r => r && typeof r === 'object' && 'Trx Number' in r && ('Item Class' in r || 'Category Level A' in r || 'Loyalty Customer ID' in r));
+  const summaryCommentsMap = opts.summaryCommentsMap || {};
 
   const grouped = new Map();
 
@@ -4300,6 +4328,65 @@ function buildImportRecords(rawRows) {
             code: itemCode,
             name: itemDesc || meta.name || itemCode,
             activeIngredient: meta.activeIngredient || itemClass,
+            itemClass: itemClass,
+            imageUrl: meta.imageUrl || '',
+            qty: itemQty,
+            qrs: []
+          });
+        }
+      }
+    } else if (isSalesInvoicesDetails) {
+      const trxNum = String(r['Trx Number'] ?? '').trim();
+      const dispDate = normalizeExcelDate(r['Trx Date']);
+      if (!trxNum || !dispDate) continue;
+
+      const lid = String(r['Loyalty Customer ID'] || '').trim();
+      const nid = String(r['Membership ID'] || '').trim() || '0000000000';
+      const name = String(r['Loyalty Name'] || '').trim() || String(r['Customer Name'] || '').trim();
+      const phone = String(r['Loyalty Phone'] || '').trim();
+      const company = String(r['Customer Name'] || '').trim();
+      const itemCode = String(r['Code'] || r['Barcode'] || '').trim();
+      const itemDesc = String(r['Description'] || '').trim();
+      const itemClass = String(r['Item Class'] || r['Class'] || '').trim();
+      const catLevelA = String(r['Category Level A'] || '').trim();
+      const itemQty = Number(r['Qty'] ?? r['Quantity']) || 1;
+      const summaryComment = summaryCommentsMap[`LID:${lid}`] || summaryCommentsMap[`MID:${nid}`] || '';
+
+      if (!grouped.has(trxNum)) {
+        const smart = computeSmartRefill28(dispDate);
+        grouped.set(trxNum, {
+          approvalNumber: trxNum,
+          nationalId: nid,
+          patientName: name,
+          phoneNumber: phone,
+          insuranceCompany: normalizeInsuranceCompanyName(company),
+          policyNumber: '',
+          invoiceNumber: trxNum,
+          dispensingDate: dispDate,
+          refillPeriod: 28,
+          nextRefillDate: smart.nextRefillDate,
+          _cycles: smart.cycles,
+          _diffDays: smart.diffDays,
+          _inWindow: smart.inWindow,
+          generalNote: summaryComment,
+          drugsList: []
+        });
+      }
+
+      const rec = grouped.get(trxNum);
+      if (itemDesc || itemCode) {
+        const meta = typeof resolveProductMeta === 'function' ? resolveProductMeta(itemCode, itemDesc) : {};
+        const existingDrug = rec.drugsList.find(d => (itemCode && d.code === itemCode) || (itemDesc && d.name === itemDesc));
+        if (existingDrug) {
+          existingDrug.qty = (Number(existingDrug.qty) || 1) + itemQty;
+          if (!existingDrug.imageUrl && meta.imageUrl) existingDrug.imageUrl = meta.imageUrl;
+        } else {
+          rec.drugsList.push({
+            code: itemCode,
+            name: itemDesc || meta.name || itemCode,
+            activeIngredient: meta.activeIngredient || itemClass || catLevelA,
+            itemClass: itemClass,
+            category: catLevelA,
             imageUrl: meta.imageUrl || '',
             qty: itemQty,
             qrs: []
@@ -4389,14 +4476,17 @@ function renderImportPreview() {
   const existsCount = pendingImportRows.filter(r => r._exists).length;
   const windowCount = pendingImportRows.filter(r => r._inWindow).length;
   const selectedCount = pendingImportRows.filter(r => r._selected).length;
+  const milkCount = pendingImportRows.filter(r => typeof isMilkPatient === 'function' && isMilkPatient(r)).length;
 
   const rowsHtml = pendingImportRows.map((r, idx) => {
     const acuteInfo = r._acuteInfo || { acuteCount: 0, total: 0, allAcute: false };
+    const isMilkRow = typeof isMilkPatient === 'function' && isMilkPatient(r);
     const statusBadge = acuteInfo.allAcute
       ? `<span class="acute-badge-all">🚨 ALL ACUTE (${acuteInfo.acuteCount}/${acuteInfo.total})</span>`
       : (r._exists
         ? `<span class="badge" style="background:#2563eb; color:#fff; font-weight:900;" title="${isAr ? 'موجود مسبقاً في بياناتك — سيظهر ككارت أزرق نشط' : 'Already Active in your data'}">⚡ ${isAr ? 'Active (موجود)' : 'Active'}</span>`
         : `<span class="badge" style="background:#16a34a; color:#fff; font-weight:900;">✨ ${isAr ? 'New (جديد)' : 'New'}</span>`) +
+        (isMilkRow ? ` <span class="milk-card-badge">🥛 ${isAr ? 'حليب' : 'MILK'}</span>` : '') +
         (acuteInfo.acuteCount > 0 ? ` <span class="acute-badge-partial">⚠️ Acute ${acuteInfo.acuteCount}/${acuteInfo.total}</span>` : '');
 
     const refillBadge = r._inWindow
@@ -4432,6 +4522,7 @@ function renderImportPreview() {
             <span class="batch-pill-total" style="padding:3px 10px; font-size:0.74rem;">${pendingImportRows.length} ${isAr ? 'كارت' : 'CARDS'}</span>
             <span class="batch-pill-active" style="padding:3px 10px; font-size:0.74rem;">⚡ ${existsCount} ${isAr ? 'Active (موجود)' : 'Active'}</span>
             <span class="batch-pill-new" style="padding:3px 10px; font-size:0.74rem;">✨ ${newCount} ${isAr ? 'New (جديد)' : 'New'}</span>
+            ${milkCount > 0 ? `<span class="milk-card-badge">🥛 ${milkCount} ${isAr ? 'حليب' : 'Milk'}</span>` : ''}
             <span class="badge" style="background:#dbeafe; color:#1e40af;">🎯 ${isAr ? 'نافذة الريفيل (±3 أيام)' : '±3d Refill Window'}: ${windowCount}</span>
           </div>
         </div>
