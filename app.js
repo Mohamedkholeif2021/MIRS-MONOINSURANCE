@@ -3530,6 +3530,54 @@ async function updateQueueField(id, field, value) {
   showToast(currentLang === 'ar' ? '✅ تم التحديث وحفظ البيانات' : '✅ Updated & saved');
 }
 
+async function promptChangeQueueNumber(id) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  const ar = currentLang === 'ar';
+  const oldNum = p.queueNumber;
+  const raw = window.prompt(
+    ar
+      ? `تغيير رقم الانتظار للمريض (${p.patientName || p.nationalId})\nالرقم الحالي: #${oldNum}\nأدخل رقم الانتظار الجديد:`
+      : `Change queue number for (${p.patientName || p.nationalId})\nCurrent: #${oldNum}\nEnter new queue number:`,
+    String(oldNum || '')
+  );
+  if (raw === null) return;
+  const newNum = parseInt(String(raw).trim(), 10);
+  if (!Number.isFinite(newNum) || newNum <= 0) {
+    showToast(ar ? '⚠️ أدخل رقم انتظار صحيح أكبر من 0' : '⚠️ Enter a valid positive queue number');
+    return;
+  }
+  if (newNum === Number(oldNum)) return;
+
+  const conflict = patients.find(x => x.id !== p.id && x.inQueue && Number(x.queueNumber) === newNum);
+  if (conflict) {
+    showToast(
+      ar
+        ? `⛔ رقم الانتظار #${newNum} مستخدم بالفعل للمريض (${conflict.patientName || conflict.nationalId})`
+        : `⛔ Queue #${newNum} is already used by (${conflict.patientName || conflict.nationalId})`
+    );
+    return;
+  }
+
+  const ok = await showCssArtConfirm(
+    ar ? 'تأكيد تغيير رقم الانتظار' : 'Confirm Queue Number Change',
+    ar
+      ? `هل تريد فعلاً تغيير رقم الانتظار للمريض (${p.patientName || p.nationalId})\nمن #${oldNum} إلى #${newNum}؟`
+      : `Are you sure you want to change the queue number for (${p.patientName || p.nationalId})\nfrom #${oldNum} to #${newNum}?`
+  );
+  if (!ok) return;
+
+  p.queueNumber = newNum;
+  recordQueueHighWater(newNum);
+  await persistPatient(p);
+  refreshAllViews();
+  showToast(
+    ar
+      ? `✅ تم تغيير رقم الانتظار من #${oldNum} إلى #${newNum} وحفظه`
+      : `✅ Queue number changed from #${oldNum} to #${newNum} and saved`
+  );
+}
+
 async function addToQueue(id, autoOpenPrint = false) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
@@ -3679,7 +3727,9 @@ function renderQueue() {
         <td style="text-align:center;">
           <input type="checkbox" class="queue-row-chk" ${isChecked ? 'checked' : ''} onchange="toggleQueueRowSelect('${p.id}', this.checked)" style="width:16px; height:16px; cursor:pointer;" />
         </td>
-        <td class="queue-col-sticky" style="background:${rowBg};"><span class="queue-num-pill" style="${p.isBlocked ? 'background:var(--red-600);' : ''}">${p.queueNumber}</span></td>
+        <td class="queue-col-sticky" style="background:${rowBg};">
+          <button type="button" class="queue-num-pill" onclick="promptChangeQueueNumber('${p.id}')" title="${currentLang === 'ar' ? 'اضغط لتغيير رقم الانتظار' : 'Click to change queue number'}" style="border:0; cursor:pointer; ${p.isBlocked ? 'background:var(--red-600);' : ''}">${p.queueNumber}</button>
+        </td>
         <td>
           <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">
             ${escapeHtml(p.patientName || '—')}
@@ -6409,16 +6459,16 @@ function getMirsPrintLayout() {
   const scaleRatio = (prefs.scale || 95) / 100;
   const rotDeg = prefs.rotate || 0;
   const posMap = {
-    bottom: 'align-items: flex-end; justify-content: center; padding-bottom: 0.08in;',
+    bottom: 'align-items: flex-end; justify-content: center; padding-bottom: 0.02in;',
     center: 'align-items: center; justify-content: center;',
-    top: 'align-items: flex-start; justify-content: center; padding-top: 0.06in;'
+    top: 'align-items: flex-start; justify-content: center; padding-top: 0.04in;'
   };
   const chromeAlignCss = prefs.chromeMode
     ? (posMap[prefs.chromePos] || posMap.bottom)
     : 'align-items: center; justify-content: center;';
   const bodyHeight = prefs.chromeMode ? '5.82in' : dim.pageH;
-  const labelW = prefs.chromeMode ? '3.85in' : '3in';
-  const labelH = prefs.chromeMode ? '1.88in' : '2in';
+  const labelW = prefs.chromeMode ? '3.82in' : '2.92in';
+  const labelH = prefs.chromeMode ? '1.80in' : '1.88in';
   return { prefs, dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH };
 }
 
@@ -6478,30 +6528,33 @@ function setTpPrinterType(type) {
 function buildThermalCardHtml(p, idx = 0, isPreview = true, addPageBreak = false) {
   const nowStr = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   const phName = currentUser ? `Pharmacy ${currentUser.pharmacy_code}` : 'MIRS Insurance';
-  const idSvgId = isPreview ? `tp-id-bc-prev-${idx}` : `tp-id-bc-print-${idx}`;
+  const invSvgId = isPreview ? `tp-inv-bc-prev-${idx}` : `tp-inv-bc-print-${idx}`;
+  const invNum = String(p.invoiceNumber || '').trim();
 
   return `
-    <div class="thermal-label-card" style="position:relative; background:#fff; border:2px solid #0f172a; border-radius:10px; padding:12px; width:${tpState.type === 'epson' ? '76mm' : '100%'}; margin:0 auto; overflow:hidden; color:#000; ${addPageBreak ? 'page-break-after:always; break-after:page;' : ''}">
+    <div class="thermal-label-card" style="position:relative; background:#fff; border:1.5px solid #000; border-radius:8px; padding:5px 8px; width:${tpState.type === 'epson' ? '76mm' : '100%'}; margin:0 auto; overflow:visible; color:#000; display:flex; flex-direction:column; justify-content:space-between; gap:2px; box-sizing:border-box; ${addPageBreak ? 'page-break-after:always; break-after:page;' : ''}">
       ${tpState.watermark && tpState.delivery ? `
-        <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:2.2rem; font-weight:900; color:rgba(249,115,22,0.14); transform:rotate(-25deg); pointer-events:none;">
+        <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:2rem; font-weight:900; color:rgba(249,115,22,0.14); transform:rotate(-22deg); pointer-events:none;">
           DELIVERY
         </div>` : ''}
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; font-size:0.74rem; border-bottom:1px solid #cbd5e1; padding-bottom:5px; margin-bottom:6px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.70rem; line-height:1.2; border-bottom:1px solid #000; padding-bottom:2px; margin-bottom:2px;">
         <span>${nowStr}</span>
-        <strong style="font-size:0.85rem;">${escapeHtml(phName)}</strong>
+        <strong style="font-size:0.80rem;">${escapeHtml(phName)}</strong>
       </div>
-      <div style="display:flex; justify-content:space-between; font-size:0.78rem; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.73rem; line-height:1.25; gap:4px; flex-wrap:wrap;">
         <span>${p.approvalNumber ? `Apr: <strong>${escapeHtml(p.approvalNumber)}</strong>` : `Pol: <strong>${escapeHtml(p.policyNumber || '—')}</strong>`}</span>
-        <span>${p.phoneNumber ? `📱 ${escapeHtml(p.phoneNumber)}` : ''}</span>
-        <strong class="bidi-text">${escapeHtml(p.patientName || 'Insurance Patient')}</strong>
+        ${p.phoneNumber ? `<span>📱 <strong>${escapeHtml(p.phoneNumber)}</strong></span>` : ''}
+        <strong class="bidi-text" style="font-size:0.78rem;">${escapeHtml(p.patientName || 'Insurance Patient')}</strong>
       </div>
-      ${tpState.delivery ? `<div style="text-align:center; margin-bottom:4px;"><span style="background:#000; color:#fff; padding:2px 10px; border-radius:999px; font-size:0.72rem; font-weight:800;">🚚 DELIVERY</span></div>` : ''}
-      <div style="text-align:center; margin:6px 0;">
-        <div style="font-size:2.8rem; font-weight:900; line-height:1;">${p.queueNumber || '—'}</div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.82rem; line-height:1.2; padding:1px 0;">
+        <strong class="ltr-code" style="font-weight:900; font-size:0.86rem; letter-spacing:0.3px;">ID: ${escapeHtml(p.nationalId || '—')}</strong>
+        ${tpState.delivery ? `<span style="background:#000; color:#fff; padding:1px 8px; border-radius:999px; font-size:0.66rem; font-weight:800;">🚚 DELIVERY</span>` : ''}
+        <span style="font-size:2.15rem; font-weight:900; line-height:0.95; min-width:44px; text-align:end;">${p.queueNumber || '—'}</span>
       </div>
-      <div style="border-top:1px solid #cbd5e1; padding-top:6px; text-align:center;">
-        <div style="font-size:0.68rem; font-weight:800; letter-spacing:0.5px;">NATIONAL ID</div>
-        <svg id="${idSvgId}"></svg>
+      <div style="border-top:1px solid #000; padding-top:2px; text-align:center; line-height:1.1;">
+        ${invNum
+          ? `<div style="font-size:0.62rem; font-weight:800; letter-spacing:0.4px;">INVOICE #</div><svg id="${invSvgId}" style="display:block; margin:0 auto; max-width:100%; height:auto;"></svg>`
+          : `<div style="font-size:0.72rem; font-weight:900; padding:4px 0;">INVOICE #: —</div>`}
       </div>
     </div>`;
 }
@@ -6557,8 +6610,10 @@ function renderThermalPreview() {
   }
   if (typeof JsBarcode !== 'undefined') {
     list.forEach((p, idx) => {
+      const invNum = String(p.invoiceNumber || '').trim();
+      if (!invNum) return;
       try {
-        JsBarcode(`#tp-id-bc-prev-${idx}`, String(p.nationalId || '0000000000'), { format: 'CODE128', width: 1.4, height: 34, fontSize: 11, margin: 2 });
+        JsBarcode(`#tp-inv-bc-prev-${idx}`, invNum, { format: 'CODE128', width: 1.35, height: 28, fontSize: 10, margin: 1, textMargin: 1 });
       } catch {}
     });
   }
@@ -6605,10 +6660,10 @@ function executeThermalModalPrint() {
         clone.style.transformOrigin = 'center center';
         clone.style.width = labelW;
         clone.style.maxWidth = labelW;
-        clone.style.height = 'auto';
-        clone.style.maxHeight = labelH;
+        clone.style.height = labelH;
         clone.style.margin = '0';
         clone.style.boxSizing = 'border-box';
+        clone.style.overflow = 'visible';
         const isLast = i === cards.length - 1;
         return `<div class="mirs-print-page" style="${isLast ? '' : 'page-break-after:always; break-after:page;'}">${clone.outerHTML}</div>`;
       }).join('')
@@ -6636,18 +6691,22 @@ function executeThermalModalPrint() {
     .mirs-print-page {
       width: ${dim.pageW};
       height: ${bodyHeight};
+      padding: 0.04in;
       overflow: hidden;
       display: flex;
       ${chromeAlignCss}
     }
     .thermal-label-card {
       border: 1.5px solid #000 !important;
-      border-radius: 8px !important;
-      padding: 6px 8px !important;
+      border-radius: 6px !important;
+      padding: 5px 8px !important;
       background: #fff !important;
       color: #000 !important;
+      display: flex !important;
+      flex-direction: column !important;
+      justify-content: space-between !important;
     }
-    svg { max-width: 100%; height: auto; }
+    svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
   </style>
 </head>
 <body>${pagesHtml}</body>
