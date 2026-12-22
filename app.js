@@ -128,6 +128,7 @@ const I18N = {
     phColName: 'Name / ID...',
     phColApproval: 'Approval...',
     phColPolicy: 'Policy...',
+    phColInvoice: 'Invoice...',
     phColCompany: 'Company...',
     phQrDataSearch: 'Search by Invoice #, National ID, Drug, or raw QR...',
     phHistorySearch: 'Search anything across 1 year...',
@@ -188,6 +189,7 @@ const I18N = {
     btnJumpToLast: 'Jump to last',
     thApproval: 'Approval #',
     thPolicyNum: 'Policy #',
+    thInvoice: 'Invoice #',
     thCompany: 'Insurance Co.',
     queueEmpty: 'Dispensing queue is empty. Add patients from Tracker or search above.',
     btnDispense: 'Dispense',
@@ -400,6 +402,7 @@ const I18N = {
     phColName: 'الاسم / الهوية...',
     phColApproval: 'الموافقة...',
     phColPolicy: 'البوليصة...',
+    phColInvoice: 'الفاتورة...',
     phColCompany: 'الشركة...',
     phQrDataSearch: 'ابحث برقم الفاتورة، الهوية، الدواء، أو كود QR...',
     phHistorySearch: 'ابحث في سجل السنة الكاملة...',
@@ -460,6 +463,7 @@ const I18N = {
     btnJumpToLast: 'انتقل للأخير',
     thApproval: 'رقم الموافقة',
     thPolicyNum: 'رقم البوليصة',
+    thInvoice: 'رقم الفاتورة',
     thCompany: 'شركة التأمين',
     queueEmpty: 'طابور الصرف فارغ. أضف مرضى من المتابعة أو من البحث بالأعلى.',
     btnDispense: 'تم الصرف',
@@ -1055,6 +1059,7 @@ async function loadFromSupabase() {
   window._mirsInitialLoaded = true;
   if (Array.isArray(pData)) patients = pData.map(mapDbPatient);
   if (Array.isArray(hData)) queueHistory = hData;
+  syncQueueHighWaterMark();
   if (Array.isArray(qData)) {
     qrSessions = qData.map(r => ({
       id: r.id,
@@ -2754,11 +2759,6 @@ function renderPatientCardHtml(p, weekStr, opts = {}) {
 
         <div class="card-actions-bar">
           <div class="card-actions-group">
-            <button class="card-action-tile btn-card-queue" onclick="addToQueue('${p.id}')" title="${t('btnQueue')}">
-              <i class="fa-solid fa-people-line"></i> <span>${t('btnQueue')}</span>
-            </button>
-          </div>
-          <div class="card-actions-group">
             <button class="card-action-tile btn-card-drugs" onclick="openDrugsManager('patient', '${p.id}')" title="${t('dmTitle')}">
               <i class="fa-solid fa-pills"></i>
               ${(p.drugsList || []).length ? `<span class="tile-count-badge">${(p.drugsList || []).length}</span>` : ''}
@@ -3461,12 +3461,60 @@ async function deleteAllAcutePatients() {
 }
 
 // ==================== 9. Dispensing Queue & History ====================
+function getQueueHighWaterKey() {
+  const pid = currentUser && currentUser.id ? currentUser.id : 'default';
+  return `mirs_last_queue_num_${pid}`;
+}
+
+function getStoredQueueHighWater() {
+  try {
+    const v = parseInt(localStorage.getItem(getQueueHighWaterKey()) || '0', 10);
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function recordQueueHighWater(num) {
+  const n = Number(num) || 0;
+  if (n <= 0) return;
+  try {
+    const cur = getStoredQueueHighWater();
+    if (n > cur) {
+      localStorage.setItem(getQueueHighWaterKey(), String(n));
+    }
+  } catch {}
+}
+
+function syncQueueHighWaterMark() {
+  let maxNum = getStoredQueueHighWater();
+  for (const x of patients) {
+    const qn = Number(x.queueNumber) || 0;
+    if (qn > maxNum) maxNum = qn;
+  }
+  for (const h of queueHistory) {
+    const qn = Number(h.queue_number) || 0;
+    if (qn > maxNum) maxNum = qn;
+  }
+  recordQueueHighWater(maxNum);
+  return maxNum;
+}
+
 function getNextUniqueQueueNumber() {
-  const activeNums = patients
-    .filter(x => x.inQueue && x.queueNumber)
-    .map(x => Number(x.queueNumber));
-  if (activeNums.length === 0) return 1;
-  return Math.max(...activeNums) + 1;
+  const next = syncQueueHighWaterMark() + 1;
+  recordQueueHighWater(next);
+  return next;
+}
+
+async function updateQueueField(id, field, value) {
+  const p = patients.find(x => x.id === id);
+  if (!p) return;
+  const cleanVal = String(value ?? '').trim();
+  if ((p[field] || '') === cleanVal) return;
+  p[field] = cleanVal;
+  await persistPatient(p);
+  refreshAllViews();
+  showToast(currentLang === 'ar' ? '✅ تم التحديث وحفظ البيانات' : '✅ Updated & saved');
 }
 
 async function addToQueue(id, autoOpenPrint = false) {
@@ -3581,11 +3629,12 @@ function renderQueue() {
   const cPhone = (document.getElementById('qColPhone')?.value || '').trim().toLowerCase();
   const cApr = (document.getElementById('qColApr')?.value || '').trim().toLowerCase();
   const cPol = (document.getElementById('qColPol')?.value || '').trim().toLowerCase();
+  const cInv = (document.getElementById('qColInv')?.value || '').trim().toLowerCase();
   const cComp = (document.getElementById('qColComp')?.value || '').trim().toLowerCase();
 
   const queued = allQueued.filter(p => {
     if (gq) {
-      const hay = `${p.queueNumber} ${p.patientName} ${p.nationalId} ${p.phoneNumber} ${p.approvalNumber} ${p.policyNumber} ${p.insuranceCompany}`.toLowerCase();
+      const hay = `${p.queueNumber} ${p.patientName} ${p.nationalId} ${p.phoneNumber} ${p.approvalNumber} ${p.policyNumber} ${p.invoiceNumber || ''} ${p.insuranceCompany}`.toLowerCase();
       if (!hay.includes(gq)) return false;
     }
     if (cNum && !String(p.queueNumber || '').toLowerCase().includes(cNum)) return false;
@@ -3593,6 +3642,7 @@ function renderQueue() {
     if (cPhone && !String(p.phoneNumber || '').toLowerCase().includes(cPhone)) return false;
     if (cApr && !String(p.approvalNumber || '').toLowerCase().includes(cApr)) return false;
     if (cPol && !String(p.policyNumber || '').toLowerCase().includes(cPol)) return false;
+    if (cInv && !String(p.invoiceNumber || '').toLowerCase().includes(cInv)) return false;
     if (cComp && !String(p.insuranceCompany || '').toLowerCase().includes(cComp)) return false;
     return true;
   });
@@ -3601,7 +3651,7 @@ function renderQueue() {
   const tbody = document.getElementById('dispensingQueueBody');
   if (!tbody) return;
   if (queued.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding:30px; color:var(--text-muted);">${t('queueEmpty')}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center; padding:30px; color:var(--text-muted);">${t('queueEmpty')}</td></tr>`;
     updateQueueSelectionUI();
     return;
   }
@@ -3625,10 +3675,40 @@ function renderQueue() {
           <div class="ltr-code" style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.nationalId)}</div>
           ${p.isBlocked && p.generalNote ? `<div style="font-size:0.72rem; color:var(--red-600); font-weight:700;">📝 ${escapeHtml(p.generalNote)}</div>` : ''}
         </td>
-        <td><span class="ltr-code" style="font-weight:700; color:var(--navy-700);">${escapeHtml(p.phoneNumber || '—')}</span></td>
-        <td><strong class="ltr-code">${escapeHtml(p.approvalNumber || '—')}</strong></td>
-        <td><span class="ltr-code">${escapeHtml(p.policyNumber || '—')}</span></td>
-        <td class="bidi-text">${escapeHtml(p.insuranceCompany || '—')}</td>
+        <td>
+          <input type="tel" class="form-input ltr-code" style="padding:4px 6px; font-size:0.78rem; min-width:108px; font-weight:700; color:var(--navy-700);"
+                 value="${escapeAttr(p.phoneNumber || '')}" placeholder="05xxxxxxxx"
+                 onchange="updateQueueField('${p.id}', 'phoneNumber', this.value)" />
+        </td>
+        <td>
+          <input type="text" class="form-input ltr-code" style="padding:4px 6px; font-size:0.78rem; min-width:102px; font-weight:800;"
+                 value="${escapeAttr(p.approvalNumber || '')}" placeholder="APR-..."
+                 onchange="updateQueueField('${p.id}', 'approvalNumber', this.value)" />
+        </td>
+        <td>
+          <input type="text" class="form-input ltr-code" style="padding:4px 6px; font-size:0.78rem; min-width:120px;"
+                 value="${escapeAttr(p.policyNumber || '')}" placeholder="POL-..."
+                 onchange="updateQueueField('${p.id}', 'policyNumber', this.value)" />
+        </td>
+        <td>
+          <div style="display:flex; gap:4px; align-items:center; min-width:170px;">
+            <input type="text" id="q-inv-${p.id}" class="form-input ltr-code" style="padding:4px 6px; font-size:0.78rem; width:115px; font-weight:700;"
+                   value="${escapeAttr(p.invoiceNumber || '')}" placeholder="INV-..."
+                   onchange="updateQueueField('${p.id}', 'invoiceNumber', this.value)" />
+            <button type="button" class="btn btn-sm btn-orange" style="padding:4px 7px; flex-shrink:0;" onclick="openQuickInvoiceScanner('patient', '${p.id}')" title="${currentLang === 'ar' ? 'مسح باركود الفاتورة' : 'Scan Invoice Barcode'}">
+              <i class="fa-solid fa-qrcode"></i>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline" style="padding:4px 7px; flex-shrink:0;" onclick="openInvoiceBarcodeModal(document.getElementById('q-inv-${p.id}').value, '${escapeAttr(p.patientName || '')}')" title="${currentLang === 'ar' ? 'عرض باركود الفاتورة' : 'Show Barcode'}">
+              <i class="fa-solid fa-barcode"></i>
+            </button>
+          </div>
+        </td>
+        <td>
+          <input type="text" class="form-input bidi-text" autocomplete="off" style="padding:4px 6px; font-size:0.78rem; min-width:118px;"
+                 value="${escapeAttr(p.insuranceCompany || '')}" placeholder="${t('phCompany')}"
+                 onfocus="openPremiumCompanyDropdown(this)" oninput="openPremiumCompanyDropdown(this)"
+                 onchange="updateQueueField('${p.id}', 'insuranceCompany', this.value)" />
+        </td>
         <td>
           <button class="btn btn-sm ${drugsCount > 0 ? 'btn-primary' : 'btn-outline'}" onclick="openDrugsManager('patient', '${p.id}')" style="white-space:nowrap;">
             💊 ${t('btnAddDrugs')} (${drugsCount})
@@ -3641,6 +3721,7 @@ function renderQueue() {
         </td>
         <td>
           <div style="display:flex; gap:5px; flex-wrap:nowrap; align-items:center; white-space:nowrap;">
+            <button class="btn btn-sm btn-outline" onclick="openQueueQuickPatientModal('${p.id}')" title="${t('btnEdit')}"><i class="fa-solid fa-pen-to-square"></i></button>
             <button class="btn btn-sm btn-outline" onclick="showPatientFromQueue('${p.id}')" title="${t('btnShow')}"><i class="fa-solid fa-up-right-from-square"></i> ${t('btnShow')}</button>
             <button class="btn btn-sm btn-primary" onclick="openQueuePrintModal('${p.id}')" title="${t('tpTitle')}"><i class="fa-solid fa-print"></i></button>
             <button class="btn btn-sm btn-emerald" onclick="openRefillCompleteModal('${p.id}')">✓ ${t('btnDispense')}</button>
@@ -3716,6 +3797,8 @@ function openQueueQuickPatientModal(patientId = null, prefillQuery = '') {
   document.getElementById('qqpPhoneNumber').value = p ? (p.phoneNumber || '') : (looksLikePhone ? prefillQuery : '');
   document.getElementById('qqpApprovalNumber').value = p ? (p.approvalNumber || '') : '';
   document.getElementById('qqpPolicyNumber').value = p ? (p.policyNumber || '') : '';
+  const qqpInv = document.getElementById('qqpInvoiceNumber');
+  if (qqpInv) qqpInv.value = p ? (p.invoiceNumber || '') : '';
   document.getElementById('qqpInsuranceCompany').value = p ? (p.insuranceCompany || '') : '';
   document.getElementById('qqpPolicyStart').value = p ? (p.policyStartDate || '') : '';
   document.getElementById('qqpPolicyEnd').value = p ? (p.policyEndDate || '') : '';
@@ -3780,6 +3863,8 @@ async function saveQueueQuickPatient(e) {
   p.phoneNumber = document.getElementById('qqpPhoneNumber').value.trim();
   p.approvalNumber = document.getElementById('qqpApprovalNumber').value.trim();
   p.policyNumber = document.getElementById('qqpPolicyNumber').value.trim();
+  const qqpInvEl = document.getElementById('qqpInvoiceNumber');
+  if (qqpInvEl) p.invoiceNumber = qqpInvEl.value.trim();
   p.insuranceCompany = document.getElementById('qqpInsuranceCompany').value.trim();
   p.policyStartDate = document.getElementById('qqpPolicyStart').value;
   p.policyEndDate = document.getElementById('qqpPolicyEnd').value;
@@ -3935,6 +4020,91 @@ function renderQueueHistoryModalBody() {
         <button class="btn btn-sm btn-outline" onclick="addToQueue('${h.patient_id}'); closeModal('queueHistoryModal');">${t('btnRestore')}</button>
       </div>`).join('');
   }
+}
+
+async function openQuickInvoiceScanner(targetType, patientId = null) {
+  window._qisTarget = { targetType, patientId };
+  const modal = document.getElementById('quickInvoiceScanModal');
+  const statusEl = document.getElementById('qisStatusMsg');
+  const inp = document.getElementById('qisManualInput');
+  const titleEl = document.getElementById('qisModalTitle');
+  if (titleEl) {
+    titleEl.textContent = currentLang === 'ar' ? 'مسح باركود الفاتورة' : 'Scan Invoice Barcode';
+  }
+  if (inp) {
+    if (targetType === 'patient' && patientId) {
+      const p = patients.find(x => x.id === patientId);
+      inp.value = p ? (p.invoiceNumber || '') : '';
+    } else {
+      inp.value = document.getElementById('qqpInvoiceNumber')?.value || '';
+    }
+  }
+  if (statusEl) {
+    statusEl.textContent = currentLang === 'ar' ? 'وجّه الكاميرا نحو باركود الفاتورة أو استخدم قارئ USB...' : 'Point camera at invoice barcode or use USB scanner...';
+  }
+  if (modal) modal.classList.add('open');
+  setTimeout(() => { if (inp) inp.focus(); }, 120);
+
+  if (typeof Html5Qrcode !== 'undefined') {
+    try {
+      if (window._qisScanner) {
+        try { await window._qisScanner.stop(); } catch {}
+        try { window._qisScanner.clear(); } catch {}
+      }
+      window._qisScanner = new Html5Qrcode('qisReader');
+      await window._qisScanner.start(
+        { facingMode: 'environment' },
+        { fps: 12, qrbox: { width: 260, height: 110 } },
+        (decodedText) => {
+          const val = String(decodedText || '').trim();
+          if (val) handleQuickInvoiceScanned(val);
+        },
+        () => {}
+      );
+    } catch (err) {
+      if (statusEl) {
+        statusEl.textContent = currentLang === 'ar' ? '⚠️ تعذر فتح الكاميرا — يمكنك المسح بـ USB أو الكتابة يدوياً' : '⚠️ Camera unavailable — scan with USB or type manually';
+      }
+    }
+  }
+}
+
+async function closeQuickInvoiceScanner() {
+  if (window._qisScanner) {
+    try { await window._qisScanner.stop(); } catch {}
+    try { window._qisScanner.clear(); } catch {}
+    window._qisScanner = null;
+  }
+  const modal = document.getElementById('quickInvoiceScanModal');
+  if (modal) modal.classList.remove('open');
+}
+
+async function handleQuickInvoiceScanned(rawVal) {
+  const val = String(rawVal || '').trim();
+  if (!val) return;
+  const target = window._qisTarget || {};
+  await closeQuickInvoiceScanner();
+
+  if (target.targetType === 'patient' && target.patientId) {
+    const p = patients.find(x => x.id === target.patientId);
+    if (p) {
+      p.invoiceNumber = val;
+      await persistPatient(p);
+      refreshAllViews();
+      showToast(currentLang === 'ar' ? `✅ تم حفظ رقم الفاتورة: ${val}` : `✅ Invoice # saved: ${val}`);
+    }
+  } else {
+    const qqpInv = document.getElementById('qqpInvoiceNumber');
+    if (qqpInv) qqpInv.value = val;
+    showToast(currentLang === 'ar' ? `✅ تم التقاط رقم الفاتورة: ${val}` : `✅ Invoice # scanned: ${val}`);
+  }
+}
+
+function submitManualQuickInvoice(e) {
+  e.preventDefault();
+  const val = (document.getElementById('qisManualInput')?.value || '').trim();
+  if (!val) return;
+  handleQuickInvoiceScanned(val);
 }
 
 // ==================== 10. Scanner & Drug Picker Integration ====================

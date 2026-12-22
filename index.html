@@ -371,9 +371,6 @@
         </div>
 
         <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center;">
-          <button class="btn btn-sm btn-orange" onclick="addDueTodayToQueue()">
-            <i class="fa-solid fa-forward"></i> <span data-i18n="btnDueToQueue">Send Due Today to Queue</span>
-          </button>
           <button class="btn btn-sm btn-primary" onclick="openQuickIaPolicyCheck()">
             <i class="fa-solid fa-shield-halved"></i> <span data-i18n="btnCheckPolicy">Check Policy</span>
           </button>
@@ -670,6 +667,7 @@
                 <th data-i18n="thPhone">Mobile</th>
                 <th data-i18n="thApproval">Approval #</th>
                 <th data-i18n="thPolicyNum">Policy #</th>
+                <th data-i18n="thInvoice">Invoice #</th>
                 <th data-i18n="thCompany">Insurance Co.</th>
                 <th data-i18n="thDrugs">Drugs</th>
                 <th data-i18n="thFridge">Fridge</th>
@@ -682,6 +680,7 @@
                 <th><input type="text" id="qColPhone" class="col-filter-inp ltr-code" placeholder="Mobile..." data-i18n-placeholder="phColPhone" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColApr" class="col-filter-inp ltr-code" placeholder="Approval..." data-i18n-placeholder="phColApproval" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColPol" class="col-filter-inp ltr-code" placeholder="Policy..." data-i18n-placeholder="phColPolicy" oninput="renderQueue()" /></th>
+                <th><input type="text" id="qColInv" class="col-filter-inp ltr-code" placeholder="Invoice..." data-i18n-placeholder="phColInvoice" oninput="renderQueue()" /></th>
                 <th><input type="text" id="qColComp" class="col-filter-inp bidi-text" placeholder="Company..." data-i18n-placeholder="phColCompany" oninput="renderQueue()" /></th>
                 <th></th>
                 <th></th>
@@ -1488,6 +1487,18 @@
             <input type="text" id="qqpPolicyNumber" class="form-input ltr-code" placeholder="POL-..." data-i18n-placeholder="phPolicyNum" />
           </div>
           <div class="form-group">
+            <label class="form-label" data-i18n="lblInvoice">Invoice # (Optional)</label>
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input type="text" id="qqpInvoiceNumber" class="form-input ltr-code" placeholder="06624636187480" data-i18n-placeholder="phInvoice" />
+              <button type="button" class="btn btn-sm btn-orange" style="padding:8px 10px; flex-shrink:0;" onclick="openQuickInvoiceScanner('qqp')" title="Scan Invoice Barcode">
+                <i class="fa-solid fa-qrcode"></i>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline" style="padding:8px 10px; flex-shrink:0;" onclick="openInvoiceBarcodeModal(document.getElementById('qqpInvoiceNumber').value, document.getElementById('qqpPatientName').value)" title="Show Barcode Popup">
+                <i class="fa-solid fa-barcode"></i>
+              </button>
+            </div>
+          </div>
+          <div class="form-group">
             <label class="form-label" data-i18n="lblCompany">Insurance Company</label>
             <input type="text" id="qqpInsuranceCompany" class="form-input bidi-text" autocomplete="off" placeholder="Bupa / Tawuniya..." data-i18n-placeholder="phCompany" onfocus="openPremiumCompanyDropdown(this)" oninput="openPremiumCompanyDropdown(this)" />
           </div>
@@ -1538,6 +1549,25 @@
           <button type="submit" class="btn btn-orange" data-i18n="qqpSaveAndPrint">✅ Save, Add to Queue &amp; Print Label</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: Quick Invoice Barcode Scanner ==================== -->
+  <div id="quickInvoiceScanModal" class="mirs-modal-backdrop" style="z-index: 200065;">
+    <div class="mirs-modal" style="max-width:460px;">
+      <div class="card-header">
+        <div class="card-title"><i class="fa-solid fa-barcode" style="color:var(--orange-500);"></i> <span id="qisModalTitle">Scan Invoice Barcode</span></div>
+        <button type="button" class="btn btn-sm btn-outline" onclick="closeQuickInvoiceScanner()">✕</button>
+      </div>
+      <div id="qisReader" style="width:100%; min-height:220px; border-radius:12px; overflow:hidden; background:#0f172a; margin-bottom:12px;"></div>
+      <div id="qisStatusMsg" style="font-size:0.8rem; color:var(--text-muted); text-align:center; margin-bottom:10px; font-weight:700;"></div>
+      <form onsubmit="submitManualQuickInvoice(event)" style="display:flex; gap:6px; align-items:center;">
+        <input type="text" id="qisManualInput" class="form-input ltr-code" placeholder="Scan with USB scanner or type Invoice #..." autocomplete="off" />
+        <button type="submit" class="btn btn-emerald" style="white-space:nowrap;">💾 Save</button>
+      </form>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:10px;">
+        <button type="button" class="btn btn-sm btn-outline" onclick="closeQuickInvoiceScanner()">Cancel</button>
+      </div>
     </div>
   </div>
 
