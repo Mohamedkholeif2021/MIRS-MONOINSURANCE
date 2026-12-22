@@ -192,6 +192,7 @@ const I18N = {
     thInvoice: 'Invoice #',
     thCompany: 'Insurance Co.',
     queueEmpty: 'Dispensing queue is empty. Add patients from Tracker or search above.',
+    queueSwipeHint: 'Swipe table left/right to see more columns (Queue # stays pinned)',
     btnDispense: 'Dispense',
     btnAddDrugs: '+ Drugs',
     lblNoQueueHistory: 'No Queue History yet.',
@@ -466,6 +467,7 @@ const I18N = {
     thInvoice: 'رقم الفاتورة',
     thCompany: 'شركة التأمين',
     queueEmpty: 'طابور الصرف فارغ. أضف مرضى من المتابعة أو من البحث بالأعلى.',
+    queueSwipeHint: 'اسحب الجدول يميناً ويساراً لعرض باقي الأعمدة (رقم الانتظار ثابت)',
     btnDispense: 'تم الصرف',
     btnAddDrugs: '+ أدوية',
     lblNoQueueHistory: 'لا يوجد سجل طابور بعد.',
@@ -3501,7 +3503,18 @@ function syncQueueHighWaterMark() {
 }
 
 function getNextUniqueQueueNumber() {
-  const next = syncQueueHighWaterMark() + 1;
+  let maxNum = syncQueueHighWaterMark();
+  const used = new Set();
+  for (const x of patients) {
+    if (x.queueNumber) used.add(Number(x.queueNumber));
+  }
+  for (const h of queueHistory) {
+    if (h.queue_number) used.add(Number(h.queue_number));
+  }
+  let next = maxNum + 1;
+  while (used.has(next)) {
+    next += 1;
+  }
   recordQueueHighWater(next);
   return next;
 }
@@ -3666,7 +3679,7 @@ function renderQueue() {
         <td style="text-align:center;">
           <input type="checkbox" class="queue-row-chk" ${isChecked ? 'checked' : ''} onchange="toggleQueueRowSelect('${p.id}', this.checked)" style="width:16px; height:16px; cursor:pointer;" />
         </td>
-        <td><span class="queue-num-pill" style="${p.isBlocked ? 'background:var(--red-600);' : ''}">${p.queueNumber}</span></td>
+        <td class="queue-col-sticky" style="background:${rowBg};"><span class="queue-num-pill" style="${p.isBlocked ? 'background:var(--red-600);' : ''}">${p.queueNumber}</span></td>
         <td>
           <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">
             ${escapeHtml(p.patientName || '—')}
@@ -6369,11 +6382,76 @@ async function deleteAttachment(attId) {
 }
 
 
-// ==================== 18. Thermal Print Preview Modal (Queue Row & Multi-Select Print) ====================
+// ==================== 18. Thermal Print Preview Modal (Queue Row & Multi-Select Print — MonoNR Chrome 4x6 Mode) ====================
 let tpState = { patientIds: [], delivery: false, watermark: false, type: 'label' };
+
+function getMirsPrintPrefs() {
+  try {
+    const raw = localStorage.getItem('mirs_print_prefs');
+    if (raw) {
+      return { size: '3x2', rotate: 0, scale: 95, chromeMode: false, chromePos: 'bottom', ...JSON.parse(raw) };
+    }
+  } catch {}
+  return { size: '3x2', rotate: 0, scale: 95, chromeMode: false, chromePos: 'bottom' };
+}
+
+function getMirsPrintLayout() {
+  const prefs = getMirsPrintPrefs();
+  const sizeMap = {
+    '3x2': { pageW: '3in', pageH: '2in' },
+    '2x3': { pageW: '2in', pageH: '3in' },
+    '60x40': { pageW: '60mm', pageH: '40mm' },
+    '50x30': { pageW: '50mm', pageH: '30mm' }
+  };
+  const dim = prefs.chromeMode
+    ? { pageW: '4in', pageH: '6in' }
+    : (sizeMap[prefs.size] || sizeMap['3x2']);
+  const scaleRatio = (prefs.scale || 95) / 100;
+  const rotDeg = prefs.rotate || 0;
+  const posMap = {
+    bottom: 'align-items: flex-end; justify-content: center; padding-bottom: 0.08in;',
+    center: 'align-items: center; justify-content: center;',
+    top: 'align-items: flex-start; justify-content: center; padding-top: 0.06in;'
+  };
+  const chromeAlignCss = prefs.chromeMode
+    ? (posMap[prefs.chromePos] || posMap.bottom)
+    : 'align-items: center; justify-content: center;';
+  const bodyHeight = prefs.chromeMode ? '5.82in' : dim.pageH;
+  const labelW = prefs.chromeMode ? '3.85in' : '3in';
+  const labelH = prefs.chromeMode ? '1.88in' : '2in';
+  return { prefs, dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH };
+}
+
+function syncMirsPrintPrefControls() {
+  const prefs = getMirsPrintPrefs();
+  const cb = document.getElementById('mirsChromeModeCb');
+  const sizeSel = document.getElementById('mirsSizeSelect');
+  const rotSel = document.getElementById('mirsRotateSelect');
+  const scaleSel = document.getElementById('mirsScaleSelect');
+  const posSel = document.getElementById('mirsChromePosSelect');
+  const calBox = document.getElementById('mirsPrintCalibrationBox');
+  if (cb) cb.checked = Boolean(prefs.chromeMode);
+  if (sizeSel) sizeSel.value = prefs.size;
+  if (rotSel) rotSel.value = String(prefs.rotate);
+  if (scaleSel) scaleSel.value = String(prefs.scale);
+  if (posSel) posSel.value = prefs.chromePos;
+  if (calBox) calBox.style.display = tpState.type === 'epson' ? 'none' : 'flex';
+}
+
+function updateMirsPrintPref(key, val) {
+  const prefs = getMirsPrintPrefs();
+  if (key === 'chromeMode') prefs.chromeMode = Boolean(val);
+  else if (key === 'size' || key === 'chromePos') prefs[key] = String(val);
+  else prefs[key] = Number(val);
+  try {
+    localStorage.setItem('mirs_print_prefs', JSON.stringify(prefs));
+  } catch {}
+  renderThermalPreview();
+}
 
 function openQueuePrintModal(patientId) {
   tpState.patientIds = [patientId];
+  syncMirsPrintPrefControls();
   renderThermalPreview();
   document.getElementById('thermalPrintModal').classList.add('open');
 }
@@ -6393,6 +6471,7 @@ function setTpPrinterType(type) {
   lblBtn.style.background = type === 'label' ? 'var(--navy-50)' : '#fff';
   rollBtn.style.borderColor = type === 'epson' ? 'var(--navy-900)' : 'var(--border)';
   rollBtn.style.background = type === 'epson' ? 'var(--navy-50)' : '#fff';
+  syncMirsPrintPrefControls();
   renderThermalPreview();
 }
 
@@ -6467,7 +6546,15 @@ function renderThermalPreview() {
     addFreePrintBlock();
     return;
   }
+  syncMirsPrintPrefControls();
   stage.innerHTML = list.map((p, idx) => buildThermalCardHtml(p, idx, true, false)).join('');
+  if (tpState.type !== 'epson') {
+    const prefs = getMirsPrintPrefs();
+    stage.querySelectorAll('.thermal-label-card').forEach(card => {
+      card.style.transform = `scale(${(prefs.scale || 95) / 100}) rotate(${prefs.rotate || 0}deg)`;
+      card.style.transformOrigin = 'center center';
+    });
+  }
   if (typeof JsBarcode !== 'undefined') {
     list.forEach((p, idx) => {
       try {
@@ -6479,14 +6566,104 @@ function renderThermalPreview() {
 
 function executeThermalModalPrint() {
   const stage = document.getElementById('tpPreviewStage');
-  const printArea = document.getElementById('mirsPrintArea');
-  if (!stage || !printArea) return;
+  if (!stage) return;
   const size = tpState.fontSize || 13;
-  printArea.style.fontSize = `${size}px`;
-  // Print the exact edited HTML from tpPreviewStage so any manual edits or free text blocks print directly!
-  printArea.innerHTML = stage.innerHTML;
+
+  // Epson 80mm roll uses normal browser print area
+  if (tpState.type === 'epson') {
+    const printArea = document.getElementById('mirsPrintArea');
+    if (!printArea) return;
+    printArea.style.fontSize = `${size}px`;
+    printArea.innerHTML = stage.innerHTML;
+    closeModal('thermalPrintModal');
+    window.print();
+    return;
+  }
+
+  // Label Printer uses MonoNR-style hidden iframe with exact Chrome 4x6 / size / rotate / scale / position layout
+  let printFrame = document.getElementById('mirsThermalPrintIframe');
+  if (!printFrame) {
+    printFrame = document.createElement('iframe');
+    printFrame.id = 'mirsThermalPrintIframe';
+    printFrame.style.position = 'fixed';
+    printFrame.style.right = '0';
+    printFrame.style.bottom = '0';
+    printFrame.style.width = '1px';
+    printFrame.style.height = '1px';
+    printFrame.style.opacity = '0.01';
+    printFrame.style.pointerEvents = 'none';
+    printFrame.style.border = '0';
+    document.body.appendChild(printFrame);
+  }
+
+  const { dim, scaleRatio, rotDeg, chromeAlignCss, bodyHeight, labelW, labelH } = getMirsPrintLayout();
+  const cards = Array.from(stage.querySelectorAll('.thermal-label-card'));
+  const pagesHtml = cards.length > 0
+    ? cards.map((card, i) => {
+        const clone = card.cloneNode(true);
+        clone.style.transform = `scale(${scaleRatio}) rotate(${rotDeg}deg)`;
+        clone.style.transformOrigin = 'center center';
+        clone.style.width = labelW;
+        clone.style.maxWidth = labelW;
+        clone.style.height = 'auto';
+        clone.style.maxHeight = labelH;
+        clone.style.margin = '0';
+        clone.style.boxSizing = 'border-box';
+        const isLast = i === cards.length - 1;
+        return `<div class="mirs-print-page" style="${isLast ? '' : 'page-break-after:always; break-after:page;'}">${clone.outerHTML}</div>`;
+      }).join('')
+    : `<div class="mirs-print-page">${stage.innerHTML}</div>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <title>MIRS Thermal Label</title>
+  <style>
+    @page { size: ${dim.pageW} ${dim.pageH}; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: ${dim.pageW};
+      margin: 0;
+      padding: 0;
+      background: #fff;
+      color: #000;
+      font-size: ${size}px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Cairo", Arial, sans-serif;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .mirs-print-page {
+      width: ${dim.pageW};
+      height: ${bodyHeight};
+      overflow: hidden;
+      display: flex;
+      ${chromeAlignCss}
+    }
+    .thermal-label-card {
+      border: 1.5px solid #000 !important;
+      border-radius: 8px !important;
+      padding: 6px 8px !important;
+      background: #fff !important;
+      color: #000 !important;
+    }
+    svg { max-width: 100%; height: auto; }
+  </style>
+</head>
+<body>${pagesHtml}</body>
+</html>`;
+
   closeModal('thermalPrintModal');
-  window.print();
+  const doc = printFrame.contentWindow.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+  setTimeout(() => {
+    try {
+      printFrame.contentWindow.focus();
+      printFrame.contentWindow.print();
+    } catch {}
+  }, 180);
 }
 
 
