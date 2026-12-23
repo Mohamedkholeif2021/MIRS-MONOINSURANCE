@@ -3477,52 +3477,40 @@ function getStoredQueueHighWater() {
   }
 }
 
-function recordQueueHighWater(num) {
-  const n = Number(num) || 0;
-  if (n <= 0) return;
+function recordQueueHighWater() {
+  // High-water mark disabled: queue numbering strictly follows active queue max + 1.
   try {
-    const cur = getStoredQueueHighWater();
-    if (n > cur) {
-      localStorage.setItem(getQueueHighWaterKey(), String(n));
-    }
+    localStorage.removeItem(getQueueHighWaterKey());
   } catch {}
 }
 
 function syncQueueHighWaterMark() {
-  let maxNum = getStoredQueueHighWater();
+  let maxNum = 0;
   for (const x of patients) {
+    if (!x.inQueue) continue;
     const qn = Number(x.queueNumber) || 0;
     if (qn > maxNum) maxNum = qn;
   }
-  for (const h of queueHistory) {
-    const qn = Number(h.queue_number) || 0;
-    if (qn > maxNum) maxNum = qn;
-  }
-  recordQueueHighWater(maxNum);
+  try {
+    localStorage.removeItem(getQueueHighWaterKey());
+  } catch {}
   return maxNum;
 }
 
 function getNextUniqueQueueNumber() {
-  let maxNum = syncQueueHighWaterMark();
-  const used = new Set();
-  for (const x of patients) {
-    if (x.queueNumber) used.add(Number(x.queueNumber));
-  }
-  for (const h of queueHistory) {
-    if (h.queue_number) used.add(Number(h.queue_number));
-  }
-  let next = maxNum + 1;
-  while (used.has(next)) {
-    next += 1;
-  }
-  recordQueueHighWater(next);
-  return next;
+  const maxNum = syncQueueHighWaterMark();
+  return maxNum + 1;
 }
 
 async function updateQueueField(id, field, value) {
   const p = patients.find(x => x.id === id);
   if (!p) return;
   const cleanVal = String(value ?? '').trim();
+  if (field === 'nationalId' && !cleanVal) {
+    showToast(currentLang === 'ar' ? '⚠️ رقم الهوية لا يمكن أن يكون فارغاً' : '⚠️ National ID cannot be empty');
+    renderQueue();
+    return;
+  }
   if ((p[field] || '') === cleanVal) return;
   p[field] = cleanVal;
   await persistPatient(p);
@@ -3730,13 +3718,17 @@ function renderQueue() {
         <td class="queue-col-sticky" style="background:${rowBg};">
           <button type="button" class="queue-num-pill" onclick="promptChangeQueueNumber('${p.id}')" title="${currentLang === 'ar' ? 'اضغط لتغيير رقم الانتظار' : 'Click to change queue number'}" style="border:0; cursor:pointer; ${p.isBlocked ? 'background:var(--red-600);' : ''}">${p.queueNumber}</button>
         </td>
-        <td>
-          <div style="font-weight:800; color:var(--navy-900);" class="bidi-text">
-            ${escapeHtml(p.patientName || '—')}
-            ${p.isBlocked ? `<span class="badge badge-red">⛔ ${t('lblBlocked')}</span>` : ''}
+        <td style="min-width:155px;">
+          <div style="display:flex; flex-direction:column; gap:3px;">
+            <input type="text" class="form-input bidi-text" style="padding:4px 6px; font-size:0.80rem; font-weight:800; color:var(--navy-900); min-width:140px;"
+                   value="${escapeAttr(p.patientName || '')}" placeholder="${currentLang === 'ar' ? 'اسم المريض...' : 'Patient Name...'}"
+                   onchange="updateQueueField('${p.id}', 'patientName', this.value)" />
+            <input type="text" class="form-input ltr-code" style="padding:3px 6px; font-size:0.74rem; color:var(--text-muted); min-width:140px;"
+                   value="${escapeAttr(p.nationalId || '')}" placeholder="${currentLang === 'ar' ? 'رقم الهوية...' : 'National ID...'}"
+                   onchange="updateQueueField('${p.id}', 'nationalId', this.value)" />
+            ${p.isBlocked ? `<div><span class="badge badge-red">⛔ ${t('lblBlocked')}</span></div>` : ''}
+            ${p.isBlocked && p.generalNote ? `<div style="font-size:0.72rem; color:var(--red-600); font-weight:700;">📝 ${escapeHtml(p.generalNote)}</div>` : ''}
           </div>
-          <div class="ltr-code" style="font-size:0.78rem; color:var(--text-muted);">${escapeHtml(p.nationalId)}</div>
-          ${p.isBlocked && p.generalNote ? `<div style="font-size:0.72rem; color:var(--red-600); font-weight:700;">📝 ${escapeHtml(p.generalNote)}</div>` : ''}
         </td>
         <td>
           <input type="tel" class="form-input ltr-code" style="padding:4px 6px; font-size:0.78rem; min-width:108px; font-weight:700; color:var(--navy-700);"
@@ -6546,10 +6538,12 @@ function buildThermalCardHtml(p, idx = 0, isPreview = true, addPageBreak = false
         ${p.phoneNumber ? `<span>📱 <strong>${escapeHtml(p.phoneNumber)}</strong></span>` : ''}
         <strong class="bidi-text" style="font-size:0.78rem;">${escapeHtml(p.patientName || 'Insurance Patient')}</strong>
       </div>
-      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.82rem; line-height:1.2; padding:1px 0;">
-        <strong class="ltr-code" style="font-weight:900; font-size:0.86rem; letter-spacing:0.3px;">ID: ${escapeHtml(p.nationalId || '—')}</strong>
-        ${tpState.delivery ? `<span style="background:#000; color:#fff; padding:1px 8px; border-radius:999px; font-size:0.66rem; font-weight:800;">🚚 DELIVERY</span>` : ''}
-        <span style="font-size:2.15rem; font-weight:900; line-height:0.95; min-width:44px; text-align:end;">${p.queueNumber || '—'}</span>
+      <div style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:6px; font-size:0.82rem; line-height:1.2; padding:1px 0;">
+        <strong class="ltr-code" style="font-weight:900; font-size:0.82rem; letter-spacing:0.2px; justify-self:start; white-space:nowrap;">ID: ${escapeHtml(p.nationalId || '—')}</strong>
+        <span style="font-size:2.15rem; font-weight:900; line-height:0.95; min-width:44px; text-align:center; justify-self:center;">${p.queueNumber || '—'}</span>
+        <div style="justify-self:end; text-align:end;">
+          ${tpState.delivery ? `<span style="background:#000; color:#fff; padding:1px 8px; border-radius:999px; font-size:0.66rem; font-weight:800; white-space:nowrap;">🚚 DELIVERY</span>` : ''}
+        </div>
       </div>
       <div style="border-top:1px solid #000; padding-top:2px; text-align:center; line-height:1.1;">
         ${invNum
